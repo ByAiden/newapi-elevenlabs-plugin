@@ -29,7 +29,7 @@ locale: zh-CN
 
 | 模型 | ElevenLabs 接口 | `input` | `metadata` 必填项 | 输出格式 |
 | --- | --- | --- | --- | --- |
-| `eleven_v4` | 文本转语音 | 文本，最多 10,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
+| `eleven_v4` | 文本转语音 | 文本，最多 100,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
 | `eleven_v3` | 文本转语音 | 文本，最多 5,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
 | `eleven_multilingual_v2` | 文本转语音 | 文本，最多 10,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
 | `eleven_flash_v2_5` | 文本转语音 | 文本，最多 40,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |

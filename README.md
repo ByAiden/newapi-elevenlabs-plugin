@@ -31,7 +31,7 @@ Requires new-api v1.0.0-rc.50 or later (provider plugins). The plugin key is `by
 
 | Model | ElevenLabs API | `input` | Required in `metadata` | Output formats |
 | --- | --- | --- | --- | --- |
-| `eleven_v4` | Text to speech | Text, up to 10,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
+| `eleven_v4` | Text to speech | Text, up to 100,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
 | `eleven_v3` | Text to speech | Text, up to 5,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
 | `eleven_multilingual_v2` | Text to speech | Text, up to 10,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
 | `eleven_flash_v2_5` | Text to speech | Text, up to 40,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |

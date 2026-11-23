@@ -182,7 +182,16 @@ test("speech: per-model character limits count characters, not UTF-16 units", ()
   assert.throws(() => convert({ model: "eleven_v3", input: "a".repeat(5001), voice: "alloy" }), /input is limited to 5000 characters/);
   assert.doesNotThrow(() => convert({ model: "eleven_v3", input: "😀".repeat(5000), voice: "alloy" }));
   assert.doesNotThrow(() => convert({ model: "eleven_flash_v2_5", input: "a".repeat(40000), voice: "alloy" }));
-  assert.throws(() => convert({ model: "eleven_v4", input: "a".repeat(10001), voice: "alloy" }), /10000 characters/);
+});
+
+test("speech: eleven_v4 takes up to 100,000 characters, eleven_multilingual_v2 stays at 10,000", () => {
+  assert.doesNotThrow(() => convert({ model: "eleven_v4", input: "a".repeat(100000), voice: "alloy" }));
+  assert.throws(() => convert({ model: "eleven_v4", input: "a".repeat(100001), voice: "alloy" }), /input is limited to 100000 characters/);
+  assert.doesNotThrow(() => convert({ model: "eleven_v4", input: "Hi", voice: "alloy", metadata: { previous_text: "a".repeat(100000), next_text: "b".repeat(100000) } }));
+  assert.throws(() => convert({ model: "eleven_v4", input: "Hi", voice: "alloy", metadata: { previous_text: "a".repeat(100001) } }), /metadata.previous_text is limited to 100000 characters/);
+  assert.doesNotThrow(() => convert({ model: "eleven_multilingual_v2", input: "a".repeat(10000), voice: "alloy" }));
+  assert.throws(() => convert({ model: "eleven_multilingual_v2", input: "a".repeat(10001), voice: "alloy" }), /input is limited to 10000 characters/);
+  assert.throws(() => convert({ model: "eleven_multilingual_v2", input: "Hi", voice: "alloy", metadata: { next_text: "a".repeat(10001) } }), /metadata.next_text is limited to 10000 characters/);
 });
 
 test("speech: zero retention adds enable_logging=false", () => {

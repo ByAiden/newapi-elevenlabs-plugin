@@ -19,7 +19,7 @@ export const meta = {
   "apiVersion": 1,
   "key": "byaiden_elevenlabs",
   "name": { "en": "ElevenLabs", "zh": "ElevenLabs" },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": { "name": "ByAiden", "url": "https://github.com/ByAiden" },
   "description": {
     "en": "ElevenLabs text to speech, music and sound effects on the OpenAI-compatible speech endpoint",
@@ -82,7 +82,7 @@ const SPEECH_PATH = "/v1/audio/speech";
 
 // Character limit per request of each text to speech model.
 const TTS_CHAR_LIMITS = {
-  eleven_v4: 10000,
+  eleven_v4: 100000,
   eleven_v3: 5000,
   eleven_multilingual_v2: 10000,
   eleven_flash_v2_5: 40000,

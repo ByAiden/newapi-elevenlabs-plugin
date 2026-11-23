@@ -1,7 +1,7 @@
 ---
 changelogVersion: 1
 plugin: byaiden_elevenlabs
-version: "1.0.1"
+version: "1.0.2"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
@@ -9,8 +9,8 @@ translations:
 
 # Changelog
 
-## [1.0.1]
+## [1.0.2]
 
 ### Changed
 
-- The README explains how the gateway's model page shows the prices: text to speech as a price per million characters, music and sound effects as a special billing expression, because their price follows the length in the request, which the price table cannot show. Billing is unchanged.
+- `eleven_v4` now takes up to 100,000 characters per request (was 10,000), matching ElevenLabs' current limit; `metadata.previous_text` and `metadata.next_text` follow the same limit. `eleven_multilingual_v2` stays at 10,000 characters. Billing is unchanged: the gateway still bills every character of `input`.
