@@ -47,10 +47,11 @@ test("meta follows the community market rules", () => {
   assert.ok(meta.author.name && meta.author.url.startsWith("https://github.com/"));
   // new-api rc.50's channel type picker reads plugin.models.length and crashes on null.
   assert.ok(Array.isArray(meta.models) && meta.models.length > 0);
-  // A provider-only plugin must not declare the task fields.
-  for (const field of ["routes", "protocols", "usageSchema", "usageProfiles", "usageExamples", "fetchMode", "auth"]) {
+  // The task part (1.1.0) serves native routes only: no host protocols, default auth.
+  for (const field of ["protocols", "auth"]) {
     assert.equal(meta[field], undefined, field);
   }
+  assert.deepEqual(meta.upstreams, ["vendor", "new_api"]);
 });
 
 test("one relay route: /v1/audio/speech through the convert hooks, key in xi-api-key", () => {

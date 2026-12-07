@@ -619,6 +619,756 @@
           "type": "upstream_error"
         }
       }
+    },
+    {
+      "name": "task: decode with-timestamps",
+      "hook": "native",
+      "member": "decodeTimestamps",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/v1/text-to-speech/VoiceAbc123/with-timestamps",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "Hi!",
+              "model_id": "eleven_flash_v2_5",
+              "voice_settings": {
+                "stability": 0.5
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "eleven_flash_v2_5",
+        "action": "tts_timestamps",
+        "requestBody": {
+          "voice_id": "VoiceAbc123",
+          "output_format": "mp3_44100_128",
+          "body": {
+            "text": "Hi!",
+            "model_id": "eleven_flash_v2_5",
+            "voice_settings": {
+              "stability": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "task: decode audio route, wav query",
+      "hook": "native",
+      "member": "decodeAudio",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/v1/text-to-speech/VoiceAbc123/with-timestamps",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {
+            "output_format": [
+              "wav_16000"
+            ]
+          },
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "Hi!",
+              "model_id": "eleven_v3"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "eleven_v3",
+        "action": "tts_audio",
+        "requestBody": {
+          "voice_id": "VoiceAbc123",
+          "output_format": "wav_16000",
+          "body": {
+            "text": "Hi!",
+            "model_id": "eleven_v3"
+          }
+        }
+      }
+    },
+    {
+      "name": "task: present with-timestamps",
+      "hook": "native",
+      "member": "presentTimestamps",
+      "args": [
+        {},
+        {
+          "task_id": "task_pub_1",
+          "status": "SUCCESS",
+          "data": {
+            "audio_base64": "SUQzBAD/+5Bk",
+            "alignment": {
+              "characters": [
+                "H",
+                "i",
+                "!"
+              ],
+              "character_start_times_seconds": [
+                0,
+                0.1,
+                0.2
+              ],
+              "character_end_times_seconds": [
+                0.1,
+                0.2,
+                0.3
+              ]
+            },
+            "normalized_alignment": {
+              "characters": [
+                "H",
+                "i",
+                "!"
+              ],
+              "character_start_times_seconds": [
+                0,
+                0.1,
+                0.2
+              ],
+              "character_end_times_seconds": [
+                0.1,
+                0.2,
+                0.3
+              ]
+            }
+          }
+        }
+      ],
+      "expected": {
+        "audio_base64": "SUQzBAD/+5Bk",
+        "alignment": {
+          "characters": [
+            "H",
+            "i",
+            "!"
+          ],
+          "character_start_times_seconds": [
+            0,
+            0.1,
+            0.2
+          ],
+          "character_end_times_seconds": [
+            0.1,
+            0.2,
+            0.3
+          ]
+        },
+        "normalized_alignment": {
+          "characters": [
+            "H",
+            "i",
+            "!"
+          ],
+          "character_start_times_seconds": [
+            0,
+            0.1,
+            0.2
+          ],
+          "character_end_times_seconds": [
+            0.1,
+            0.2,
+            0.3
+          ]
+        }
+      }
+    },
+    {
+      "name": "task: present audio task",
+      "hook": "native",
+      "member": "presentAudio",
+      "args": [
+        {},
+        {
+          "task_id": "task_pub_1",
+          "status": "SUCCESS",
+          "data": {
+            "characters": 3,
+            "output_format": "wav_16000",
+            "content_type": "audio/wav",
+            "bytes": 9
+          }
+        }
+      ],
+      "expected": {
+        "task_id": "task_pub_1",
+        "status": "SUCCESS",
+        "content": "/v1/videos/task_pub_1/content",
+        "content_type": "audio/wav",
+        "output_format": "wav_16000",
+        "bytes": 9,
+        "characters": 3
+      }
+    },
+    {
+      "name": "task: decode rejects account resources",
+      "hook": "native",
+      "member": "decodeTimestamps",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/v1/text-to-speech/VoiceAbc123/with-timestamps",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "Hi",
+              "previous_request_ids": [
+                "x"
+              ]
+            }
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "previous_request_ids is not supported"
+    },
+    {
+      "name": "task: decode rejects music models",
+      "hook": "native",
+      "member": "decodeAudio",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/v1/text-to-speech/VoiceAbc123/with-timestamps",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "Hi",
+              "model_id": "music_v2"
+            }
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "not a text to speech model"
+    },
+    {
+      "name": "task: buildSubmitRequest with-timestamps, zero retention",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "mp3_44100_128",
+            "body": {
+              "text": "Hi!",
+              "model_id": "eleven_flash_v2_5",
+              "voice_settings": {
+                "stability": 0.5
+              }
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_timestamps",
+          "model": "eleven_flash_v2_5",
+          "upstreamModel": "eleven_flash_v2_5",
+          "baseUrl": "https://api.elevenlabs.io",
+          "apiKey": "sk_test",
+          "authHeader": "sk_test",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {
+            "zeroRetention": true
+          },
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        }
+      ],
+      "expected": {
+        "url": "https://api.elevenlabs.io/v1/text-to-speech/VoiceAbc123/with-timestamps?output_format=mp3_44100_128&enable_logging=false",
+        "method": "POST",
+        "headers": {
+          "xi-api-key": "sk_test",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "body": {
+          "text": "Hi!",
+          "model_id": "eleven_flash_v2_5",
+          "voice_settings": {
+            "stability": 0.5
+          }
+        }
+      }
+    },
+    {
+      "name": "task: buildSubmitRequest audio route via New API upstream",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "wav_16000",
+            "body": {
+              "text": "Hi!",
+              "model_id": "eleven_v3"
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_audio",
+          "model": "eleven_v3",
+          "upstreamModel": "eleven_v3",
+          "baseUrl": "https://middle.example",
+          "apiKey": "sk_test",
+          "authHeader": "Bearer sk-mid",
+          "upstream": {
+            "kind": "new_api"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        }
+      ],
+      "expected": {
+        "url": "https://middle.example/byaiden_elevenlabs/v1/text-to-speech/VoiceAbc123/with-timestamps?output_format=wav_16000",
+        "method": "POST",
+        "headers": {
+          "Authorization": "Bearer sk-mid",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "body": {
+          "text": "Hi!",
+          "model_id": "eleven_v3"
+        }
+      }
+    },
+    {
+      "name": "task: buildSubmitRequest mapped to eleven_v4 refuses speed",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "mp3_44100_128",
+            "body": {
+              "text": "Hi",
+              "model_id": "alias",
+              "voice_settings": {
+                "speed": 1.1
+              }
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_audio",
+          "model": "alias",
+          "upstreamModel": "eleven_v4",
+          "baseUrl": "https://api.elevenlabs.io",
+          "apiKey": "sk_test",
+          "authHeader": "sk_test",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        }
+      ],
+      "expected": null,
+      "expectedError": "eleven_v4 has no speed control"
+    },
+    {
+      "name": "task: parseSubmitResponse with-timestamps",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "mp3_44100_128",
+            "body": {
+              "text": "Hi!",
+              "model_id": "eleven_flash_v2_5",
+              "voice_settings": {
+                "stability": 0.5
+              }
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_timestamps",
+          "model": "eleven_flash_v2_5",
+          "upstreamModel": "eleven_flash_v2_5",
+          "baseUrl": "https://api.elevenlabs.io",
+          "apiKey": "sk_test",
+          "authHeader": "sk_test",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        },
+        {
+          "statusCode": 200,
+          "headers": {},
+          "body": {
+            "audio_base64": "SUQzBAD/+5Bk",
+            "alignment": {
+              "characters": [
+                "H",
+                "i",
+                "!"
+              ],
+              "character_start_times_seconds": [
+                0,
+                0.1,
+                0.2
+              ],
+              "character_end_times_seconds": [
+                0.1,
+                0.2,
+                0.3
+              ]
+            },
+            "normalized_alignment": {
+              "characters": [
+                "H",
+                "i",
+                "!"
+              ],
+              "character_start_times_seconds": [
+                0,
+                0.1,
+                0.2
+              ],
+              "character_end_times_seconds": [
+                0.1,
+                0.2,
+                0.3
+              ]
+            }
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "task_pub_1",
+        "taskData": {
+          "audio_base64": "SUQzBAD/+5Bk",
+          "alignment": {
+            "characters": [
+              "H",
+              "i",
+              "!"
+            ],
+            "character_start_times_seconds": [
+              0,
+              0.1,
+              0.2
+            ],
+            "character_end_times_seconds": [
+              0.1,
+              0.2,
+              0.3
+            ]
+          },
+          "normalized_alignment": {
+            "characters": [
+              "H",
+              "i",
+              "!"
+            ],
+            "character_start_times_seconds": [
+              0,
+              0.1,
+              0.2
+            ],
+            "character_end_times_seconds": [
+              0.1,
+              0.2,
+              0.3
+            ]
+          }
+        },
+        "immediate": {
+          "status": "SUCCESS",
+          "progress": "100%"
+        },
+        "state": {
+          "characters": 3
+        }
+      }
+    },
+    {
+      "name": "task: parseSubmitResponse audio route data URL",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "wav_16000",
+            "body": {
+              "text": "Hi!",
+              "model_id": "eleven_v3"
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_audio",
+          "model": "eleven_v3",
+          "upstreamModel": "eleven_v3",
+          "baseUrl": "https://api.elevenlabs.io",
+          "apiKey": "sk_test",
+          "authHeader": "sk_test",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        },
+        {
+          "statusCode": 200,
+          "headers": {},
+          "body": {
+            "audio_base64": "SUQzBAD/+5Bk",
+            "alignment": {
+              "characters": [
+                "H",
+                "i",
+                "!"
+              ],
+              "character_start_times_seconds": [
+                0,
+                0.1,
+                0.2
+              ],
+              "character_end_times_seconds": [
+                0.1,
+                0.2,
+                0.3
+              ]
+            },
+            "normalized_alignment": {
+              "characters": [
+                "H",
+                "i",
+                "!"
+              ],
+              "character_start_times_seconds": [
+                0,
+                0.1,
+                0.2
+              ],
+              "character_end_times_seconds": [
+                0.1,
+                0.2,
+                0.3
+              ]
+            }
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "task_pub_1",
+        "taskData": {
+          "characters": 3,
+          "output_format": "wav_16000",
+          "content_type": "audio/wav",
+          "bytes": 9
+        },
+        "immediate": {
+          "status": "SUCCESS",
+          "progress": "100%",
+          "url": "data:audio/wav;base64,SUQzBAD/+5Bk"
+        },
+        "state": {
+          "characters": 3
+        }
+      }
+    },
+    {
+      "name": "task: parseSubmitResponse without audio fails",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "wav_16000",
+            "body": {
+              "text": "Hi!",
+              "model_id": "eleven_v3"
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_audio",
+          "model": "eleven_v3",
+          "upstreamModel": "eleven_v3",
+          "baseUrl": "https://api.elevenlabs.io",
+          "apiKey": "sk_test",
+          "authHeader": "sk_test",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        },
+        {
+          "statusCode": 200,
+          "headers": {},
+          "body": {
+            "detail": {
+              "message": "odd"
+            }
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "ElevenLabs returned no audio"
+    },
+    {
+      "name": "task: extractUsage flash",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "mp3_44100_128",
+            "body": {
+              "text": "Hi!",
+              "model_id": "eleven_flash_v2_5",
+              "voice_settings": {
+                "stability": 0.5
+              }
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_timestamps",
+          "model": "eleven_flash_v2_5",
+          "upstreamModel": "eleven_flash_v2_5",
+          "baseUrl": "https://api.elevenlabs.io",
+          "apiKey": "sk_test",
+          "authHeader": "sk_test",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        }
+      ],
+      "expected": {
+        "characters": 3,
+        "list_usd": 0.00012
+      }
+    },
+    {
+      "name": "task: extractUsage v3",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "wav_16000",
+            "body": {
+              "text": "Hi!",
+              "model_id": "eleven_v3"
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_audio",
+          "model": "eleven_v3",
+          "upstreamModel": "eleven_v3",
+          "baseUrl": "https://api.elevenlabs.io",
+          "apiKey": "sk_test",
+          "authHeader": "sk_test",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        }
+      ],
+      "expected": {
+        "characters": 3,
+        "list_usd": 0.00024
+      }
+    },
+    {
+      "name": "task: extractUsageOnComplete from state",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "taskId": "task_pub_1",
+          "publicTaskId": "task_pub_1",
+          "action": "tts_audio",
+          "model": "eleven_v3",
+          "upstreamModel": "eleven_v3",
+          "state": {
+            "characters": 20
+          }
+        },
+        {
+          "status": "SUCCESS"
+        },
+        {
+          "characters": 20,
+          "output_format": "mp3_44100_128",
+          "content_type": "audio/mpeg",
+          "bytes": 9
+        }
+      ],
+      "expected": {
+        "characters": 20,
+        "list_usd": 0.0016
+      }
+    },
+    {
+      "name": "task: extractUsageOnComplete without data",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "taskId": "t",
+          "publicTaskId": "t",
+          "action": "tts_audio",
+          "model": "eleven_v3",
+          "upstreamModel": "eleven_v3",
+          "state": {
+            "characters": 20
+          }
+        },
+        {
+          "status": "SUCCESS"
+        },
+        null
+      ],
+      "expected": null
+    },
+    {
+      "name": "task: parseTaskResult never polls",
+      "hook": "parseTaskResult",
+      "args": [
+        {},
+        {}
+      ],
+      "expected": {
+        "status": "UNKNOWN"
+      }
     }
   ]
 }

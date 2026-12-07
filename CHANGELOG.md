@@ -1,7 +1,7 @@
 ---
 changelogVersion: 1
 plugin: byaiden_elevenlabs
-version: "1.0.3"
+version: "1.1.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
@@ -9,8 +9,11 @@ translations:
 
 # Changelog
 
-## [1.0.3]
+## [1.1.0]
 
 ### Added
 
-- Four text to speech models in the default model list: `eleven_v4_turbo` (up to 100,000 characters per request), `eleven_v3_conversational` (up to 5,000), `eleven_turbo_v2_5` (up to 40,000) and `eleven_turbo_v2` (up to 30,000). They use the same `POST /v1/text-to-speech/{voice_id}` call as the other speech models and all take `speed`. ElevenLabs lists them at USD 0.04 per 1,000 characters, so they share the Flash expression `tier("base", p * 40)`.
+- Text to speech with timestamps on ElevenLabs' own path: `POST /v1/text-to-speech/{voice_id}/with-timestamps` takes the ElevenLabs request body and `output_format` query and answers with ElevenLabs' JSON (`audio_base64`, `alignment`, `normalized_alignment`), without ElevenLabs request or history IDs. The same validation as `/v1/audio/speech` applies: per-model character limits, `model_id` defaulting to `eleven_multilingual_v2`, zero retention mode from the channel, and options that reach into the ElevenLabs account behind the channel are refused.
+- Text to speech as a downloadable file: `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` takes the same body and returns a finished task whose audio downloads from `GET /v1/videos/{task_id}/content` with the output format's content type. The whole ElevenLabs reply must fit the gateway's 1 MiB limit for kept tasks (about 40 seconds of `mp3_44100_128`); larger results fail with 502 and are not billed. The plain `/v1/text-to-speech/{voice_id}` path is left free so ElevenLabs SDKs never receive task JSON there.
+- Task billing for both routes with the usage facts `characters` (characters of `text`) and `list_usd` (ElevenLabs list price), reserved on arrival and settled on delivery. Set the task prices on the plugin's own tab, `byaiden_elevenlabs::MODEL`: `tier("base", u("characters") * 80 / 1000000)` for v4, v3 and Multilingual v2, `tier("base", u("characters") * 40 / 1000000)` for v4 Turbo, v3 Conversational, Flash and Turbo. Price sync between gateways does not copy plugin-tab prices; set them on every gateway.
+- Both task routes also work through a second gateway: a New API channel (type 60) with this plugin as upstream task plugin forwards them to the inner gateway. `/v1/audio/speech` is unchanged.

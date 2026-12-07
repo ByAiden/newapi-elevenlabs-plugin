@@ -12,7 +12,9 @@ locale: zh-CN
 - 音乐：`music_v2_5`、`music_v2` 调用 `POST /v1/music`。
 - 音效：`eleven_text_to_sound_v3` 调用 `POST /v1/sound-generation`。
 
-需要 new-api v1.0.0-rc.50 或更高版本（provider 插件）。插件标识为 `byaiden_elevenlabs`。
+1.1.0 新增两条按 ElevenLabs 原生请求格式提供文本转语音的任务路由（见「ElevenLabs 原生路径的文本转语音」）：`POST /v1/text-to-speech/{voice_id}/with-timestamps` 的响应与 ElevenLabs 完全一致；`POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` 生成的音频可通过网关下载为文件。
+
+`/v1/audio/speech` 需要 new-api v1.0.0-rc.50 或更高版本（provider 插件）；任务路由已在 v1.0.0-rc.51 及更高版本上测试。插件标识为 `byaiden_elevenlabs`。
 
 ## 渠道设置
 
@@ -55,6 +57,78 @@ locale: zh-CN
 
 以下内容会被拒绝并返回错误：`instructions`（`eleven_v3` 和 `eleven_v4` 请在 `input` 中使用 `[whispers]` 等音频标签）、`stream_format: "sse"`、`aac` 和 `flac` 格式、未知的 `metadata` 字段，以及会访问渠道背后 ElevenLabs 账号资源或改变歌曲计价方式的选项：`previous_request_ids`、`next_request_ids`、`pronunciation_dictionary_locators`、`finetune_id`、`store_for_inpainting` 和 `composition_plan`。
 
+## ElevenLabs 原生路径的文本转语音
+
+两条路由都接收 ElevenLabs 文本转语音请求体（`text`、`model_id`、`voice_settings`、`language_code`、`seed`、`previous_text`、`next_text`、`apply_text_normalization`、`apply_language_text_normalization`、`use_pvc_as_ivc`、`audio_effects`）和查询参数 `output_format`。`model_id` 默认 `eleven_multilingual_v2`，与 ElevenLabs 相同。它们只服务文本转语音模型；音乐和音效仍走 `/v1/audio/speech`。
+
+| 路由 | 响应 |
+| --- | --- |
+| `POST /v1/text-to-speech/{voice_id}/with-timestamps` | ElevenLabs 原样 JSON：`audio_base64`、`alignment`、`normalized_alignment` |
+| `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` | 已完成的任务：`task_id`、`status`、`content`（下载路径）、`content_type`、`output_format`、`bytes`、`characters`；音频文件从 `GET /v1/videos/{task_id}/content` 下载 |
+
+插件有意不占用 ElevenLabs 原生路径 `POST /v1/text-to-speech/{voice_id}`：网关的任务路由无法直接返回音频字节，ElevenLabs SDK 调用该路径时会拿到任务 JSON 而不是音频。因此下载路由放在插件前缀下。
+
+鉴权：以 `Authorization: Bearer YOUR_TOKEN` 发送网关令牌。这些路由不接受放在 `xi-api-key` 请求头里的令牌（返回 401），因此 ElevenLabs SDK 需要把网关设为 base URL 并自定义 Authorization 请求头。
+
+带时间戳：
+
+```bash
+curl "https://your-gateway.example/v1/text-to-speech/$VOICE_ID/with-timestamps?output_format=mp3_44100_128" \
+  -H "Authorization: Bearer $NEWAPI_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Hello from the gateway.", "model_id": "eleven_flash_v2_5"}'
+```
+
+```json
+{
+  "audio_base64": "SUQzBAAAAAAA...",
+  "alignment": {
+    "characters": ["H", "e", "l", "l", "o"],
+    "character_start_times_seconds": [0, 0.07, 0.12, 0.16, 0.21],
+    "character_end_times_seconds": [0.07, 0.12, 0.16, 0.21, 0.3]
+  },
+  "normalized_alignment": {
+    "characters": [" ", "H", "e", "l", "l", "o"],
+    "character_start_times_seconds": [0, 0, 0.07, 0.12, 0.16, 0.21],
+    "character_end_times_seconds": [0, 0.07, 0.12, 0.16, 0.21, 0.3]
+  }
+}
+```
+
+响应不含 ElevenLabs 的请求 ID 或历史记录 ID。该路由在网关中不保留任何内容：之后无法查询或下载该任务。
+
+音频文件：
+
+```bash
+curl "https://your-gateway.example/byaiden_elevenlabs/v1/text-to-speech/$VOICE_ID?output_format=mp3_44100_128" \
+  -H "Authorization: Bearer $NEWAPI_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Hello from the gateway.", "model_id": "eleven_flash_v2_5"}'
+```
+
+```json
+{
+  "task_id": "task_3kQ...",
+  "status": "SUCCESS",
+  "content": "/v1/videos/task_3kQ.../content",
+  "content_type": "audio/mpeg",
+  "output_format": "mp3_44100_128",
+  "bytes": 23450,
+  "characters": 23
+}
+```
+
+```bash
+curl "https://your-gateway.example/v1/videos/$TASK_ID/content" \
+  -H "Authorization: Bearer $NEWAPI_KEY" --output hello.mp3
+```
+
+提交请求返回时任务即已完成。下载需要同一账号的令牌，返回的 Content-Type 取决于输出格式：mp3 为 `audio/mpeg`，wav 为 `audio/wav`，opus 为 `audio/ogg`，ulaw 为 `audio/basic`；pcm（16 位小端单声道裸数据，采样率见格式名）和 alaw 以 `application/octet-stream` 下载。插件在后台调用 ElevenLabs 的 with-timestamps 接口，并把解码后的音频保存在网关的任务记录中。
+
+音频路由的大小限制：网关对需要保留的任务，整个 ElevenLabs 响应（base64 音频加时间戳）最多接受 1 MiB，约为 40 秒的 `mp3_44100_128`，wav 和 pcm 更短。超出时返回 HTTP 502 `Task request failed`，不计费。较长的文本请使用带时间戳路由（响应上限为网关的 `MAX_FILE_DOWNLOAD_MB`，默认 64 MB），在客户端解码 `audio_base64`。
+
+以下请求在发往 ElevenLabs 之前即以 HTTP 400 拒绝，不计费：缺少 `text`、文本超过模型字符上限（与 `/v1/audio/speech` 相同，包括 `previous_text` 和 `next_text`）、音乐和音效模型、未知字段、涉及渠道背后 ElevenLabs 账号资源的字段和查询参数（`previous_request_ids`、`next_request_ids`、`pronunciation_dictionary_locators`）、`enable_logging`（零保留模式是渠道设置，同样作用于这些路由）、`optimize_streaming_latency`、未知查询参数和未知输出格式。ElevenLabs 返回的错误会原样转给客户端，不计费。
+
 ## 计费
 
 这些请求由 new-api 根据请求本身计费：文本转语音按 `input` 的字符数（记为输入 token，即计费表达式中的 `p`），音乐和音效按 `metadata` 中的时长；插件要求必须提供时长，并原样发给 ElevenLabs。请使用表达式计费模式和下面的表达式，它们按 ElevenLabs API 标价收费（v4、v3 和 Multilingual v2 每 1,000 字符 0.08 美元，v4 Turbo、v3 Conversational、Flash 和 Turbo 每 1,000 字符 0.04 美元，音乐每分钟 0.15 美元，音效每分钟 0.12 美元）。把系数乘以你的加价倍数即可。
@@ -74,6 +148,21 @@ locale: zh-CN
 
 被拒绝的请求和 ElevenLabs 返回的错误不计费。ElevenLabs 没有幂等键：客户端对超时请求重试时会再次计费。
 
+### 任务路由
+
+两条任务路由按网关的任务计费，依据插件上报的用量，而不是上面的语音表达式：`characters` 为 `text` 的字符数（即 ElevenLabs 的计费字符），`list_usd` 为这些字符的 ElevenLabs 官方列表价。插件在请求到达时按字符数预扣，音频交付后按同一字符数结算；失败的请求会退款。
+
+同一个模型名因此有两个价格：模型级的语音表达式，以及插件专属标签页上的任务价格，键为 `byaiden_elevenlabs::MODEL`，MODEL 为模型名（在模型定价页打开该模型，切到 ElevenLabs 标签，为此服务方单独设置价格，选择表达式模式）。未设置任务价格时，任务路由返回 400 `has no task price for plugin`。
+
+| 模型 | `byaiden_elevenlabs::MODEL` 标签页上的任务价格 |
+| --- | --- |
+| `eleven_v4`、`eleven_v3`、`eleven_multilingual_v2` | `tier("base", u("characters") * 80 / 1000000)` |
+| `eleven_v4_turbo`、`eleven_v3_conversational`、`eleven_flash_v2_5`、`eleven_flash_v2`、`eleven_turbo_v2_5`、`eleven_turbo_v2` | `tier("base", u("characters") * 40 / 1000000)` |
+
+以上为 ElevenLabs 官方列表价（每百万字符 80 或 40 美元），按你的利润率把数字相乘即可。模型页的 ElevenLabs 标签会把它们显示为价格表（每百万字符单价，附 1,000 字符示例）。也可以用一个表达式 `tier("base", u("list_usd") * 1)` 按列表价为所有模型计费，同样显示为价格表；把 `1` 乘以你的利润率。
+
+双层网关：网关的价格同步只复制模型级价格，不会复制插件标签页上的价格。双层部署时，请在两个网关上分别手动设置这些任务价格。
+
 ## 示例
 
 ```bash
@@ -91,9 +180,16 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
                            extra_body={"metadata": {"voice_settings": {"stability": 0.5}, "language_code": "en"}})
 ```
 
+## 双层网关
+
+任务路由可以经过第二个网关：在外层网关添加一个 New API 渠道（类型 60），Base URL 填内层网关地址，密钥填内层网关的令牌，并在上游任务插件中选择本插件。两个网关都要安装本插件并设置任务价格。外层插件把两条路由都转发到内层网关 `/byaiden_elevenlabs/` 前缀下的带时间戳路由，再自行生成可下载文件，因此音频路由的 1 MiB 限制作用在外层网关；外层拒绝超大结果时，内层网关已经按交付的音频计费。
+
+new-api 的 New API 渠道类型不支持 `/v1/audio/speech`。外层网关如需语音、音乐和音效，请另加一个指向内层网关的普通 OpenAI 渠道（类型 1），并列出这些模型。
+
 ## 限制
 
 - 每个请求返回一个完整读取的音频文件；不支持流式输出（`stream_format: "sse"`）。长歌曲生成较慢，客户端超时请设为一分钟以上。
 - 音乐仅支持提示词生成，不支持作曲方案（composition plan）、微调模型和局部重绘。
 - `eleven_v4_turbo` 和 `eleven_v3_conversational` 通过同一个 HTTP 文本转语音接口提供，不支持它们的 WebSocket 流式输出。已弃用的 `music_v1` 和 `eleven_text_to_sound_v2` 未列出；在 ElevenLabs 下线之前，渠道列出它们时仍可透传。
+- 任务路由：一次请求返回一个完整结果；不支持流式（不提供 `/stream` 和 `/stream/with-timestamps`），ElevenLabs 也没有幂等键，重试的请求会再次计费。音频路由把音频文件保存在网关的任务记录中；带时间戳路由不保留任何内容。
 - 对话生成（Text to Dialogue）、语音转文字、变声和配音不在本插件范围内。

@@ -1,5 +1,7 @@
 // ElevenLabs: serves the OpenAI-compatible POST /v1/audio/speech endpoint on a
-// type-61 channel and answers with the audio bytes ElevenLabs returns.
+// type-61 channel and answers with the audio bytes ElevenLabs returns. A task
+// part (end of file) adds ElevenLabs' own text to speech with timestamps and a
+// text to speech route whose audio downloads through the gateway.
 //
 // One client endpoint, three ElevenLabs APIs, chosen by the upstream model:
 //   - Text to speech (eleven_v4, eleven_v4_turbo, eleven_v3,
@@ -20,11 +22,11 @@ export const meta = {
   "apiVersion": 1,
   "key": "byaiden_elevenlabs",
   "name": { "en": "ElevenLabs", "zh": "ElevenLabs" },
-  "version": "1.0.3",
+  "version": "1.1.0",
   "author": { "name": "ByAiden", "url": "https://github.com/ByAiden" },
   "description": {
-    "en": "ElevenLabs text to speech, music and sound effects on the OpenAI-compatible speech endpoint",
-    "zh": "通过 OpenAI 兼容的语音接口提供 ElevenLabs 文本转语音、音乐生成和音效生成"
+    "en": "ElevenLabs speech, music and sound effects, plus native TTS with timestamps",
+    "zh": "ElevenLabs 文本转语音、音乐和音效，另含原生带时间戳语音接口"
   },
   "icon": "ElevenLabs",
   "website": "https://elevenlabs.io",
@@ -42,6 +44,85 @@ export const meta = {
     "music_v2_5",
     "music_v2",
     "eleven_text_to_sound_v3"
+  ],
+  "fetchMode": "per_task",
+  "upstreams": ["vendor", "new_api"],
+  "usageSchema": {
+    "characters": {
+      "type": "number",
+      "unit": "token",
+      "description": { "en": "Text to speech character unit price", "zh": "文本转语音字符单价" }
+    },
+    "list_usd": {
+      "type": "number",
+      "unit": "credit",
+      "description": { "en": "ElevenLabs list price in USD unit price", "zh": "ElevenLabs 官方列表价（美元）单价" }
+    }
+  },
+  "usageExamples": [
+    { "label": "1,000 characters", "facts": { "characters": 1000, "list_usd": 0.08 } }
+  ],
+  "usageProfiles": [
+    {
+      "models": ["eleven_v4", "eleven_v3", "eleven_multilingual_v2"],
+      "schema": {
+        "characters": {
+          "type": "number",
+          "unit": "token",
+          "description": { "en": "Text to speech character unit price", "zh": "文本转语音字符单价" }
+        },
+        "list_usd": {
+          "type": "number",
+          "unit": "credit",
+          "description": { "en": "ElevenLabs list price in USD unit price", "zh": "ElevenLabs 官方列表价（美元）单价" }
+        }
+      },
+      "examples": [
+        { "label": "1,000 characters", "facts": { "characters": 1000, "list_usd": 0.08 } }
+      ]
+    },
+    {
+      "models": [
+        "eleven_v4_turbo",
+        "eleven_v3_conversational",
+        "eleven_flash_v2_5",
+        "eleven_flash_v2",
+        "eleven_turbo_v2_5",
+        "eleven_turbo_v2"
+      ],
+      "schema": {
+        "characters": {
+          "type": "number",
+          "unit": "token",
+          "description": { "en": "Text to speech character unit price", "zh": "文本转语音字符单价" }
+        },
+        "list_usd": {
+          "type": "number",
+          "unit": "credit",
+          "description": { "en": "ElevenLabs list price in USD unit price", "zh": "ElevenLabs 官方列表价（美元）单价" }
+        }
+      },
+      "examples": [
+        { "label": "1,000 characters", "facts": { "characters": 1000, "list_usd": 0.04 } }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/v1/text-to-speech/:voice_id/with-timestamps",
+      "type": "submit",
+      "decode": "decodeTimestamps",
+      "render": "presentTimestamps",
+      "retainResult": false
+    },
+    {
+      "method": "POST",
+      "path": "/byaiden_elevenlabs/v1/text-to-speech/:voice_id",
+      "type": "submit",
+      "decode": "decodeAudio",
+      "render": "presentAudio"
+    }
   ],
   "relay": [
     {
@@ -290,16 +371,17 @@ function speechVoice(body, metadata, config) {
   return voice;
 }
 
-function voiceSettings(value, model) {
-  if (!isObject(value)) fail("metadata.voice_settings must be an object.");
+function voiceSettings(value, model, prefix) {
+  const p = prefix === undefined ? "metadata." : prefix;
+  if (!isObject(value)) fail(p + "voice_settings must be an object.");
   const out = {};
   Object.keys(value).forEach(function (name) {
     const rule = VOICE_SETTINGS[name];
-    if (!rule) fail("metadata.voice_settings." + name + " is not supported. Supported: " + Object.keys(VOICE_SETTINGS).join(", ") + ".");
+    if (!rule) fail(p + "voice_settings." + name + " is not supported. Supported: " + Object.keys(VOICE_SETTINGS).join(", ") + ".");
     const v = value[name];
     if (!present(v)) return;
-    if (rule === "boolean") out[name] = bool(v, "metadata.voice_settings." + name);
-    else out[name] = finiteNumber(v, "metadata.voice_settings." + name, rule[0], rule[1]);
+    if (rule === "boolean") out[name] = bool(v, p + "voice_settings." + name);
+    else out[name] = finiteNumber(v, p + "voice_settings." + name, rule[0], rule[1]);
   });
   if (present(out.speed) && NO_SPEED_MODELS[model]) fail(model + " has no speed control; leave speed unset.");
   return out;
@@ -492,4 +574,307 @@ export function convertResponse(ctx, response) {
 // whole; a stream only arrives if ElevenLabs answers with an event stream.
 export function convertStreamEvent(ctx, input) {
   return { error: { status: 502, message: "ElevenLabs answered with an unexpected stream.", type: "upstream_error" } };
+}
+
+// --- Task part: ElevenLabs text to speech on its own paths -----------------------
+//
+// POST /v1/text-to-speech/:voice_id/with-timestamps answers with ElevenLabs'
+// own JSON ({audio_base64, alignment, normalized_alignment}). The route keeps
+// nothing (retainResult: false): the task completes on submission.
+//
+// POST /byaiden_elevenlabs/v1/text-to-speech/:voice_id takes the same body and
+// answers with a task whose audio downloads as a file from
+// GET /v1/videos/{task_id}/content. The plugin calls with-timestamps upstream
+// and hands the decoded audio to the gateway as a data: URL result, so the
+// whole ElevenLabs reply must stay within the gateway's 1 MiB limit for
+// retained task replies (about 40 seconds of mp3_44100_128).
+//
+// Both routes bill the characters of `text` (usage fact `characters`) and the
+// ElevenLabs list price of those characters (`list_usd`).
+
+const PLUGIN_KEY = "byaiden_elevenlabs";
+const DEFAULT_TTS_MODEL = "eleven_multilingual_v2";
+const DEFAULT_OUTPUT_FORMAT = "mp3_44100_128";
+const ACTION_TIMESTAMPS = "tts_timestamps";
+const ACTION_AUDIO = "tts_audio";
+
+// ElevenLabs list price in USD per 1,000 characters.
+const TTS_PRICE_PER_1K = {
+  eleven_v4: 0.08,
+  eleven_v3: 0.08,
+  eleven_multilingual_v2: 0.08,
+  eleven_v4_turbo: 0.04,
+  eleven_v3_conversational: 0.04,
+  eleven_flash_v2_5: 0.04,
+  eleven_flash_v2: 0.04,
+  eleven_turbo_v2_5: 0.04,
+  eleven_turbo_v2: 0.04
+};
+const DEFAULT_PRICE_PER_1K = 0.08;
+
+const TASK_FIELDS = [
+  "text", "model_id", "voice_settings", "language_code", "seed", "previous_text", "next_text",
+  "apply_text_normalization", "apply_language_text_normalization", "use_pvc_as_ivc", "audio_effects"
+];
+
+// Body fields refused with a reason instead of dropped silently.
+const TASK_REJECTED_FIELDS = {
+  previous_request_ids: "it references generations of the gateway's ElevenLabs account",
+  next_request_ids: "it references generations of the gateway's ElevenLabs account",
+  pronunciation_dictionary_locators: "it references dictionaries of the gateway's ElevenLabs account",
+  enable_logging: "zero retention mode is a channel setting",
+  optimize_streaming_latency: "it only applies to streaming",
+  model: "the model goes in model_id",
+  voice_id: "the voice ID goes in the path",
+  output_format: "output_format is a query parameter"
+};
+
+const TASK_REJECTED_QUERY = {
+  enable_logging: "zero retention mode is a channel setting",
+  optimize_streaming_latency: "it only applies to streaming"
+};
+
+const VOICE_ID_PATTERN = /^[A-Za-z0-9]{1,64}$/;
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function ttsFormats() {
+  return KINDS.tts.formats;
+}
+
+// Validates an ElevenLabs text to speech body for one model and returns the
+// body sent upstream, with model_id set to that model.
+export function taskSpeechBody(body, model) {
+  if (!isObject(body)) fail("A JSON object body is required.");
+  if (typeof model !== "string" || model.trim() === "") fail("model_id must be a model name such as " + DEFAULT_TTS_MODEL + ".");
+  Object.keys(body).forEach(function (name) {
+    if (TASK_REJECTED_FIELDS[name]) fail(name + " is not supported: " + TASK_REJECTED_FIELDS[name] + ".");
+    if (TASK_FIELDS.indexOf(name) < 0) fail(name + " is not a text to speech field. Supported: " + TASK_FIELDS.join(", ") + ".");
+  });
+  if (modelKind(model) !== "tts") {
+    fail(model + " is not a text to speech model; music and sound effects are served on POST /v1/audio/speech.");
+  }
+  if (typeof body.text !== "string" || body.text.trim() === "") fail("text is required.");
+  const limit = TTS_CHAR_LIMITS[model] || DEFAULT_TTS_CHAR_LIMIT;
+  text(body.text, "text", limit);
+  const out = { text: body.text, model_id: model };
+  if (present(body.voice_settings)) out.voice_settings = voiceSettings(body.voice_settings, model, "");
+  if (present(body.language_code)) {
+    const code = body.language_code;
+    if (typeof code !== "string" || !/^[a-z]{2,3}$/.test(code)) fail("language_code must be an ISO 639-1 or 639-3 code such as en.");
+    out.language_code = code;
+  }
+  if (present(body.seed)) out.seed = integer(body.seed, "seed", 0, 4294967295);
+  if (present(body.previous_text)) out.previous_text = text(body.previous_text, "previous_text", limit);
+  if (present(body.next_text)) out.next_text = text(body.next_text, "next_text", limit);
+  if (present(body.apply_text_normalization)) {
+    const n = body.apply_text_normalization;
+    if (["auto", "on", "off"].indexOf(n) < 0) fail("apply_text_normalization must be auto, on or off.");
+    out.apply_text_normalization = n;
+  }
+  if (present(body.apply_language_text_normalization)) {
+    out.apply_language_text_normalization = bool(body.apply_language_text_normalization, "apply_language_text_normalization");
+  }
+  if (present(body.use_pvc_as_ivc)) out.use_pvc_as_ivc = bool(body.use_pvc_as_ivc, "use_pvc_as_ivc");
+  if (present(body.audio_effects)) {
+    if (!isObject(body.audio_effects)) fail("audio_effects must be an object.");
+    out.audio_effects = body.audio_effects;
+  }
+  return out;
+}
+
+function taskVoice(value) {
+  if (typeof value !== "string" || !VOICE_ID_PATTERN.test(value)) fail("The voice ID in the path must be an ElevenLabs voice ID (letters and digits).");
+  return value;
+}
+
+function taskFormat(value) {
+  if (typeof value !== "string" || ttsFormats().indexOf(value) < 0) {
+    fail("output_format must be one of: " + ttsFormats().join(", ") + ".");
+  }
+  return value;
+}
+
+function taskQueryFormat(query) {
+  let format = DEFAULT_OUTPUT_FORMAT;
+  Object.keys(query || {}).forEach(function (name) {
+    if (TASK_REJECTED_QUERY[name]) fail("Query parameter " + name + " is not supported: " + TASK_REJECTED_QUERY[name] + ".");
+    if (name !== "output_format") fail("Query parameter " + name + " is not supported; only output_format is.");
+    const values = query[name];
+    if (!Array.isArray(values) || values.length !== 1) fail("output_format must be given once.");
+    format = taskFormat(values[0]);
+  });
+  return format;
+}
+
+function decodeSpeech(ctx, action) {
+  if (!ctx || !ctx.body || ctx.body.kind !== "json") fail("JSON body required.");
+  const body = ctx.body.value;
+  if (!isObject(body)) fail("A JSON object body is required.");
+  const model = present(body.model_id) ? body.model_id : DEFAULT_TTS_MODEL;
+  const voice = taskVoice(ctx.params && ctx.params.voice_id);
+  const format = taskQueryFormat(ctx.query);
+  taskSpeechBody(body, model);
+  return {
+    kind: "submit",
+    model: model,
+    action: action,
+    requestBody: { voice_id: voice, output_format: format, body: body }
+  };
+}
+
+// Media type of the downloadable file. pcm is raw 16-bit little-endian mono
+// and alaw has no common file type, so both download as octet streams.
+const AUDIO_MIME_TYPES = {
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  opus: "audio/ogg",
+  ulaw: "audio/basic",
+  pcm: "application/octet-stream",
+  alaw: "application/octet-stream"
+};
+
+export function audioMimeType(format) {
+  return AUDIO_MIME_TYPES[String(format || DEFAULT_OUTPUT_FORMAT).split("_")[0]] || "application/octet-stream";
+}
+
+function base64Bytes(value) {
+  const pad = value.endsWith("==") ? 2 : (value.endsWith("=") ? 1 : 0);
+  return (value.length / 4) * 3 - pad;
+}
+
+function pricePer1K(model) {
+  return TTS_PRICE_PER_1K[model] || DEFAULT_PRICE_PER_1K;
+}
+
+export function speechUsage(characters, model) {
+  return {
+    characters: characters,
+    list_usd: Math.round(characters * pricePer1K(model) * 1000) / 1000000
+  };
+}
+
+function alignmentCount(data) {
+  const a = isObject(data) && isObject(data.alignment) ? data.alignment : null;
+  return a && Array.isArray(a.characters) ? a.characters.length : null;
+}
+
+export const native = {
+  decodeTimestamps(ctx) {
+    return decodeSpeech(ctx, ACTION_TIMESTAMPS);
+  },
+  decodeAudio(ctx) {
+    return decodeSpeech(ctx, ACTION_AUDIO);
+  },
+  // ElevenLabs' own with-timestamps reply, without anything else.
+  presentTimestamps(ctx, task) {
+    const d = isObject(task && task.data) ? task.data : {};
+    if (!task || task.status !== "SUCCESS" || typeof d.audio_base64 !== "string") {
+      return { __status: 502, __body: { detail: { status: "generation_failed", message: (task && task.fail_reason) || "ElevenLabs returned no audio." } } };
+    }
+    return {
+      audio_base64: d.audio_base64,
+      alignment: present(d.alignment) ? d.alignment : null,
+      normalized_alignment: present(d.normalized_alignment) ? d.normalized_alignment : null
+    };
+  },
+  presentAudio(ctx, task) {
+    const d = isObject(task && task.data) ? task.data : {};
+    if (!task || task.status !== "SUCCESS") {
+      return { __status: 502, __body: { task_id: task ? task.task_id : null, status: task ? task.status : "FAILURE", error: (task && task.fail_reason) || "ElevenLabs returned no audio." } };
+    }
+    return {
+      task_id: task.task_id,
+      status: task.status,
+      content: "/v1/videos/" + task.task_id + "/content",
+      content_type: typeof d.content_type === "string" ? d.content_type : null,
+      output_format: typeof d.output_format === "string" ? d.output_format : null,
+      bytes: typeof d.bytes === "number" ? d.bytes : null,
+      characters: typeof d.characters === "number" ? d.characters : null
+    };
+  }
+};
+
+export function buildSubmitRequest(ctx) {
+  const rb = isObject(ctx.requestBody) ? ctx.requestBody : {};
+  const model = ctx.upstreamModel || ctx.model;
+  const body = taskSpeechBody(rb.body, model);
+  const voice = taskVoice(rb.voice_id);
+  const format = taskFormat(rb.output_format);
+  const path = "/v1/text-to-speech/" + encodeURIComponent(voice) + "/with-timestamps";
+  if (ctx.upstream && ctx.upstream.kind === "new_api") {
+    // The same plugin on the upstream gateway: its with-timestamps route
+    // under the plugin prefix, with the gateway token.
+    return {
+      url: ctx.baseUrl + "/" + PLUGIN_KEY + path + "?output_format=" + encodeURIComponent(format),
+      method: "POST",
+      headers: { Authorization: ctx.authHeader, "Content-Type": "application/json", Accept: "application/json" },
+      body: body
+    };
+  }
+  return {
+    url: ctx.baseUrl + path + querySuffix(format, ctx.config),
+    method: "POST",
+    headers: { "xi-api-key": ctx.apiKey, "Content-Type": "application/json", Accept: "application/json" },
+    body: body
+  };
+}
+
+export function parseSubmitResponse(ctx, response) {
+  const b = response ? response.body : null;
+  if (!isObject(b) || typeof b.audio_base64 !== "string" || b.audio_base64 === "") {
+    fail("ElevenLabs returned no audio.");
+  }
+  if (!BASE64_PATTERN.test(b.audio_base64) || b.audio_base64.length % 4 !== 0) fail("ElevenLabs returned audio that is not valid base64.");
+  const rb = isObject(ctx.requestBody) ? ctx.requestBody : {};
+  const sent = isObject(rb.body) && typeof rb.body.text === "string" ? charCount(rb.body.text) : null;
+  const characters = sent !== null ? sent : alignmentCount(b);
+  const state = { characters: characters };
+  if (ctx.action === ACTION_AUDIO) {
+    const format = typeof rb.output_format === "string" ? rb.output_format : DEFAULT_OUTPUT_FORMAT;
+    const mime = audioMimeType(format);
+    return {
+      taskId: ctx.publicTaskId,
+      taskData: { characters: characters, output_format: format, content_type: mime, bytes: base64Bytes(b.audio_base64) },
+      immediate: { status: "SUCCESS", progress: "100%", url: "data:" + mime + ";base64," + b.audio_base64 },
+      state: state
+    };
+  }
+  return {
+    taskId: ctx.publicTaskId,
+    taskData: {
+      audio_base64: b.audio_base64,
+      alignment: present(b.alignment) ? b.alignment : null,
+      normalized_alignment: present(b.normalized_alignment) ? b.normalized_alignment : null
+    },
+    immediate: { status: "SUCCESS", progress: "100%" },
+    state: state
+  };
+}
+
+// Tasks complete on submission and are never polled.
+export function buildQueryRequest(ctx) {
+  fail("ElevenLabs speech tasks complete on submission; there is nothing to query.");
+}
+
+export function parseTaskResult(ctx, body) {
+  return { status: "UNKNOWN" };
+}
+
+export function extractUsage(ctx) {
+  if (ctx.usagePurpose === "billing_ratios") return null;
+  const rb = isObject(ctx.requestBody) ? ctx.requestBody : {};
+  const t = isObject(rb.body) && typeof rb.body.text === "string" ? rb.body.text : "";
+  return speechUsage(charCount(t), ctx.upstreamModel || ctx.model);
+}
+
+// Settles on the characters of the text sent, which is what ElevenLabs
+// charges; the alignment's character count is the fallback.
+export function extractUsageOnComplete(task, result, data) {
+  if (!present(data)) return null;
+  const state = isObject(task && task.state) ? task.state : {};
+  let n = typeof state.characters === "number" ? state.characters : null;
+  if (n === null && isObject(data) && typeof data.characters === "number") n = data.characters;
+  if (n === null) n = alignmentCount(data);
+  if (n === null) return null;
+  return speechUsage(n, (task && (task.upstreamModel || task.model)) || "");
 }

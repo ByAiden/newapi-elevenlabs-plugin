@@ -14,7 +14,9 @@ Serves ElevenLabs text to speech, music and sound effects on the OpenAI-compatib
 - Music: `music_v2_5`, `music_v2` call `POST /v1/music`.
 - Sound effects: `eleven_text_to_sound_v3` calls `POST /v1/sound-generation`.
 
-Requires new-api v1.0.0-rc.50 or later (provider plugins). The plugin key is `byaiden_elevenlabs`.
+Version 1.1.0 adds two task routes for text to speech on ElevenLabs' own request format (see "Text to speech on ElevenLabs paths"): `POST /v1/text-to-speech/{voice_id}/with-timestamps`, which answers exactly like ElevenLabs, and `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}`, whose audio downloads as a file through the gateway.
+
+Requires new-api v1.0.0-rc.50 or later for `/v1/audio/speech` (provider plugins); the task routes were tested on v1.0.0-rc.51 and later. The plugin key is `byaiden_elevenlabs`.
 
 ## Channel setup
 
@@ -57,6 +59,78 @@ Request fields:
 
 Rejected with an error: `instructions` (use audio tags such as `[whispers]` in `input` with `eleven_v3` and `eleven_v4`), `stream_format: "sse"`, the formats `aac` and `flac`, unknown `metadata` keys, and options that reach into the ElevenLabs account behind the channel or change how a song is priced: `previous_request_ids`, `next_request_ids`, `pronunciation_dictionary_locators`, `finetune_id`, `store_for_inpainting` and `composition_plan`.
 
+## Text to speech on ElevenLabs paths
+
+Two routes take the ElevenLabs text to speech body (`text`, `model_id`, `voice_settings`, `language_code`, `seed`, `previous_text`, `next_text`, `apply_text_normalization`, `apply_language_text_normalization`, `use_pvc_as_ivc`, `audio_effects`) and the `output_format` query parameter. `model_id` defaults to `eleven_multilingual_v2`, as at ElevenLabs. They serve the text to speech models only; music and sound effects stay on `/v1/audio/speech`.
+
+| Route | Reply |
+| --- | --- |
+| `POST /v1/text-to-speech/{voice_id}/with-timestamps` | ElevenLabs' own JSON: `audio_base64`, `alignment`, `normalized_alignment` |
+| `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` | A finished task: `task_id`, `status`, `content` (the download path), `content_type`, `output_format`, `bytes`, `characters`; the audio file comes from `GET /v1/videos/{task_id}/content` |
+
+The plain ElevenLabs path `POST /v1/text-to-speech/{voice_id}` is deliberately not served: the gateway cannot send audio bytes from a task route, and an ElevenLabs SDK calling that path would get task JSON instead of audio. The download route therefore lives under the plugin prefix.
+
+Authentication: send the gateway token as `Authorization: Bearer YOUR_TOKEN`. The gateway does not accept the token in the `xi-api-key` header on these routes (401), so ElevenLabs SDKs need a custom Authorization header and the gateway as base URL.
+
+With timestamps:
+
+```bash
+curl "https://your-gateway.example/v1/text-to-speech/$VOICE_ID/with-timestamps?output_format=mp3_44100_128" \
+  -H "Authorization: Bearer $NEWAPI_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Hello from the gateway.", "model_id": "eleven_flash_v2_5"}'
+```
+
+```json
+{
+  "audio_base64": "SUQzBAAAAAAA...",
+  "alignment": {
+    "characters": ["H", "e", "l", "l", "o"],
+    "character_start_times_seconds": [0, 0.07, 0.12, 0.16, 0.21],
+    "character_end_times_seconds": [0.07, 0.12, 0.16, 0.21, 0.3]
+  },
+  "normalized_alignment": {
+    "characters": [" ", "H", "e", "l", "l", "o"],
+    "character_start_times_seconds": [0, 0, 0.07, 0.12, 0.16, 0.21],
+    "character_end_times_seconds": [0, 0.07, 0.12, 0.16, 0.21, 0.3]
+  }
+}
+```
+
+The reply carries no ElevenLabs request or history IDs. Nothing is kept in the gateway for this route: the task cannot be queried or downloaded later.
+
+Audio file:
+
+```bash
+curl "https://your-gateway.example/byaiden_elevenlabs/v1/text-to-speech/$VOICE_ID?output_format=mp3_44100_128" \
+  -H "Authorization: Bearer $NEWAPI_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Hello from the gateway.", "model_id": "eleven_flash_v2_5"}'
+```
+
+```json
+{
+  "task_id": "task_3kQ...",
+  "status": "SUCCESS",
+  "content": "/v1/videos/task_3kQ.../content",
+  "content_type": "audio/mpeg",
+  "output_format": "mp3_44100_128",
+  "bytes": 23450,
+  "characters": 23
+}
+```
+
+```bash
+curl "https://your-gateway.example/v1/videos/$TASK_ID/content" \
+  -H "Authorization: Bearer $NEWAPI_KEY" --output hello.mp3
+```
+
+The task is finished when the submit call returns. The download needs the same account's token and serves the bytes with the type of the output format: mp3 `audio/mpeg`, wav `audio/wav`, opus `audio/ogg`, ulaw `audio/basic`; pcm (raw 16-bit little-endian mono at the rate in the format name) and alaw download as `application/octet-stream`. Behind the scenes the plugin calls ElevenLabs' with-timestamps endpoint and keeps the decoded audio in the gateway's task record.
+
+Size limit of the audio route: the gateway accepts at most 1 MiB for the whole ElevenLabs reply of a task it keeps (audio as base64 plus the timestamps), about 40 seconds of `mp3_44100_128`, less for wav and pcm. A longer result fails with HTTP 502 `Task request failed` and is not billed. For longer texts use the with-timestamps route, which takes replies up to the gateway's `MAX_FILE_DOWNLOAD_MB` (64 MB by default), and decode `audio_base64` in the client.
+
+Rejected with HTTP 400 before anything reaches ElevenLabs, and not billed: missing `text`, texts over the model's character limit (the same limits as on `/v1/audio/speech`, `previous_text` and `next_text` included), music and sound effect models, unknown fields, fields and query parameters that reach into the ElevenLabs account behind the channel (`previous_request_ids`, `next_request_ids`, `pronunciation_dictionary_locators`), `enable_logging` (zero retention mode is the channel setting, applied to these routes too), `optimize_streaming_latency`, unknown query parameters and unknown output formats. ElevenLabs errors are passed on and not billed.
+
 ## Billing
 
 new-api bills these requests itself, from the request: text to speech by the number of characters in `input` (counted as prompt tokens, so `p` in a billing expression), music and sound effects by the length in `metadata`, which the plugin requires and sends to ElevenLabs unchanged. Use the expression billing mode with these expressions; they charge the ElevenLabs API list prices (USD 0.08 per 1,000 characters for v4, v3 and Multilingual v2, USD 0.04 per 1,000 characters for v4 Turbo, v3 Conversational, Flash and Turbo, USD 0.15 per minute of music, USD 0.12 per minute of sound effects). Multiply the factor by your margin.
@@ -76,6 +150,21 @@ For text to speech, a model ratio works too: ratio 40 for v4, v3 and Multilingua
 
 Rejected requests and ElevenLabs errors are not billed. ElevenLabs has no idempotency key: a client that retries a request that timed out is charged again.
 
+### Task routes
+
+The two task routes are billed by the gateway's task pricing from the usage the plugin reports, not by the speech expressions above: `characters`, the characters of `text` (what ElevenLabs charges), and `list_usd`, the ElevenLabs list price of those characters. The plugin reserves the characters when the request arrives and settles on the same count when the audio is delivered; a failed request is refunded.
+
+The same model names carry two prices: the speech expression at model level and a task price on the plugin's own tab, key `byaiden_elevenlabs::MODEL`, where MODEL is the model name (in the model pricing page, open the model, the ElevenLabs tab, set a separate price for this plugin, expression mode). Without a task price the task routes answer 400 `has no task price for plugin`.
+
+| Model | Task price on the `byaiden_elevenlabs::MODEL` tab |
+| --- | --- |
+| `eleven_v4`, `eleven_v3`, `eleven_multilingual_v2` | `tier("base", u("characters") * 80 / 1000000)` |
+| `eleven_v4_turbo`, `eleven_v3_conversational`, `eleven_flash_v2_5`, `eleven_flash_v2`, `eleven_turbo_v2_5`, `eleven_turbo_v2` | `tier("base", u("characters") * 40 / 1000000)` |
+
+These are the ElevenLabs list prices (USD 80 or 40 per million characters); multiply the number by your margin. The model page shows them on the ElevenLabs tab as a price table (character unit price per million, with a 1,000 characters example). `tier("base", u("list_usd") * 1)` charges the list price for every model with one expression and also shows as a table; multiply the `1` by your margin.
+
+Two gateways: the gateway's price sync copies model-level prices only, never the plugin-tab prices. In a two-layer setup set these task prices on both gateways yourself.
+
 ## Example
 
 ```bash
@@ -93,9 +182,16 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
                            extra_body={"metadata": {"voice_settings": {"stability": 0.5}, "language_code": "en"}})
 ```
 
+## Two gateways
+
+The task routes work through a second gateway: on the outer gateway add a New API channel (type 60) whose Base URL is the inner gateway and whose key is an inner gateway token, and pick this plugin under upstream task plugins. Install the plugin on both gateways and give both the task prices. The outer plugin sends both routes to the inner gateway's with-timestamps route under `/byaiden_elevenlabs/` and builds the downloadable file itself, so the 1 MiB limit of the audio route applies on the outer gateway; when the outer gateway refuses an oversized result, the inner gateway has still billed the delivered audio.
+
+new-api's New API channel type does not serve `/v1/audio/speech`. For speech, music and sound effects on the outer gateway, add an ordinary OpenAI channel (type 1) pointing at the inner gateway with those models.
+
 ## Limits
 
 - One request returns one audio file, read whole; streaming (`stream_format: "sse"`) is not supported. Long songs take a while: keep the client timeout above a minute.
 - Music is limited to prompts; composition plans, finetunes and inpainting are not available.
 - `eleven_v4_turbo` and `eleven_v3_conversational` are served over the same HTTP text to speech endpoint; their WebSocket streaming is not. The deprecated `music_v1` and `eleven_text_to_sound_v2` are not listed; they still pass through if a channel lists them, until ElevenLabs removes them.
+- Task routes: one request, one complete result; no streaming (`/stream` and `/stream/with-timestamps` are not served) and no ElevenLabs idempotency, so a retried request is billed again. The audio route keeps the audio file in the gateway's task record; the with-timestamps route keeps nothing.
 - Text to dialogue, speech to text, voice changer and dubbing are not part of this plugin.
