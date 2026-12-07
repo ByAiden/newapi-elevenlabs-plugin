@@ -177,6 +177,24 @@ test("speech: speed goes into voice_settings within ElevenLabs' range", () => {
   assert.throws(() => convert({ model: "eleven_v4", input: "Hi", voice: "alloy", metadata: { voice_settings: { speed: 0.9 } } }), /no speed control/);
 });
 
+test("speech: v4 Turbo, v3 Conversational and Turbo take speed (verified live for the first two)", () => {
+  for (const model of ["eleven_v4_turbo", "eleven_v3_conversational", "eleven_turbo_v2_5", "eleven_turbo_v2"]) {
+    assert.deepEqual(convert({ model, input: "Hi", voice: "alloy", speed: 1.1 }).body.voice_settings, { speed: 1.1 }, model);
+    assert.deepEqual(convert({ model, input: "Hi", voice: "alloy", metadata: { voice_settings: { speed: 0.8 } } }).body.voice_settings, { speed: 0.8 }, model);
+  }
+});
+
+test("speech: the four 1.0.3 models are defaults with their own character limits", () => {
+  const limits = { eleven_v4_turbo: 100000, eleven_v3_conversational: 5000, eleven_turbo_v2_5: 40000, eleven_turbo_v2: 30000 };
+  for (const [model, limit] of Object.entries(limits)) {
+    assert.ok(meta.models.includes(model), model);
+    assert.equal(modelKind(model), "tts");
+    assert.doesNotThrow(() => convert({ model, input: "a".repeat(limit), voice: "alloy" }), model);
+    assert.throws(() => convert({ model, input: "a".repeat(limit + 1), voice: "alloy" }), new RegExp("input is limited to " + limit + " characters"), model);
+    assert.throws(() => convert({ model, input: "Hi", voice: "alloy", metadata: { previous_text: "a".repeat(limit + 1) } }), new RegExp("metadata.previous_text is limited to " + limit + " characters"), model);
+  }
+});
+
 test("speech: per-model character limits count characters, not UTF-16 units", () => {
   assert.doesNotThrow(() => convert({ model: "eleven_v3", input: "a".repeat(5000), voice: "alloy" }));
   assert.throws(() => convert({ model: "eleven_v3", input: "a".repeat(5001), voice: "alloy" }), /input is limited to 5000 characters/);

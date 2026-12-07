@@ -10,7 +10,7 @@ translations:
 
 Serves ElevenLabs text to speech, music and sound effects on the OpenAI-compatible `POST /v1/audio/speech` endpoint. The reply is the audio file itself, as with OpenAI speech. The plugin picks the ElevenLabs API from the model:
 
-- Text to speech: `eleven_v4`, `eleven_v3`, `eleven_multilingual_v2`, `eleven_flash_v2_5`, `eleven_flash_v2` call `POST /v1/text-to-speech/{voice_id}`.
+- Text to speech: `eleven_v4`, `eleven_v4_turbo`, `eleven_v3`, `eleven_v3_conversational`, `eleven_multilingual_v2`, `eleven_flash_v2_5`, `eleven_flash_v2`, `eleven_turbo_v2_5`, `eleven_turbo_v2` call `POST /v1/text-to-speech/{voice_id}`.
 - Music: `music_v2_5`, `music_v2` call `POST /v1/music`.
 - Sound effects: `eleven_text_to_sound_v3` calls `POST /v1/sound-generation`.
 
@@ -32,10 +32,14 @@ Requires new-api v1.0.0-rc.50 or later (provider plugins). The plugin key is `by
 | Model | ElevenLabs API | `input` | Required in `metadata` | Output formats |
 | --- | --- | --- | --- | --- |
 | `eleven_v4` | Text to speech | Text, up to 100,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
+| `eleven_v4_turbo` | Text to speech | Text, up to 100,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
 | `eleven_v3` | Text to speech | Text, up to 5,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
+| `eleven_v3_conversational` | Text to speech | Text, up to 5,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
 | `eleven_multilingual_v2` | Text to speech | Text, up to 10,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
 | `eleven_flash_v2_5` | Text to speech | Text, up to 40,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
 | `eleven_flash_v2` | Text to speech | Text, up to 30,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
+| `eleven_turbo_v2_5` | Text to speech | Text, up to 40,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
+| `eleven_turbo_v2` | Text to speech | Text, up to 30,000 characters | none | mp3, opus, wav, pcm, ulaw, alaw |
 | `music_v2_5` | Music | Prompt, up to 4,100 characters | `music_length_ms` (3000 to 600000) | mp3, opus, pcm, ulaw, alaw |
 | `music_v2` | Music | Prompt, up to 4,100 characters | `music_length_ms` (3000 to 600000) | mp3, opus, pcm, ulaw, alaw |
 | `eleven_text_to_sound_v3` | Sound effects | Description of the sound | `duration_seconds` (0.5 to 30) | mp3, opus, wav, pcm, ulaw, alaw |
@@ -55,12 +59,12 @@ Rejected with an error: `instructions` (use audio tags such as `[whispers]` in `
 
 ## Billing
 
-new-api bills these requests itself, from the request: text to speech by the number of characters in `input` (counted as prompt tokens, so `p` in a billing expression), music and sound effects by the length in `metadata`, which the plugin requires and sends to ElevenLabs unchanged. Use the expression billing mode with these expressions; they charge the ElevenLabs API list prices (USD 0.08 per 1,000 characters for v4, v3 and Multilingual v2, USD 0.04 per 1,000 characters for Flash, USD 0.15 per minute of music, USD 0.12 per minute of sound effects). Multiply the factor by your margin.
+new-api bills these requests itself, from the request: text to speech by the number of characters in `input` (counted as prompt tokens, so `p` in a billing expression), music and sound effects by the length in `metadata`, which the plugin requires and sends to ElevenLabs unchanged. Use the expression billing mode with these expressions; they charge the ElevenLabs API list prices (USD 0.08 per 1,000 characters for v4, v3 and Multilingual v2, USD 0.04 per 1,000 characters for v4 Turbo, v3 Conversational, Flash and Turbo, USD 0.15 per minute of music, USD 0.12 per minute of sound effects). Multiply the factor by your margin.
 
 | Model | Expression |
 | --- | --- |
 | `eleven_v4`, `eleven_v3`, `eleven_multilingual_v2` | `tier("base", p * 80)` |
-| `eleven_flash_v2_5`, `eleven_flash_v2` | `tier("base", p * 40)` |
+| `eleven_v4_turbo`, `eleven_v3_conversational`, `eleven_flash_v2_5`, `eleven_flash_v2`, `eleven_turbo_v2_5`, `eleven_turbo_v2` | `tier("base", p * 40)` |
 | `music_v2_5`, `music_v2` | `tier("base", float(param("metadata.music_length_ms") ?? 0) * 2.5)` |
 | `eleven_text_to_sound_v3` | `tier("base", float(param("metadata.duration_seconds") ?? 0) * 2000)` |
 
@@ -68,7 +72,7 @@ The factor is the price in USD per million units: characters for speech, millise
 
 The gateway's model page shows the text to speech expressions as a price per million characters. The music and sound effect expressions read the length from the request (`param`), which the price table cannot show, so the page lists them as a special billing expression with the raw text; billing is exact either way. No expression that the price table can show charges by length: the table knows only prompt and completion tokens, and the gateway counts the prompt tokens of a music or sound request from its `input` text, not from its length.
 
-For text to speech, a model ratio works too: ratio 40 for v4, v3 and Multilingual v2 and ratio 20 for Flash charge the same per character, plus one character per request.
+For text to speech, a model ratio works too: ratio 40 for v4, v3 and Multilingual v2 and ratio 20 for v4 Turbo, v3 Conversational, Flash and Turbo charge the same per character, plus one character per request.
 
 Rejected requests and ElevenLabs errors are not billed. ElevenLabs has no idempotency key: a client that retries a request that timed out is charged again.
 
@@ -93,5 +97,5 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
 
 - One request returns one audio file, read whole; streaming (`stream_format: "sse"`) is not supported. Long songs take a while: keep the client timeout above a minute.
 - Music is limited to prompts; composition plans, finetunes and inpainting are not available.
-- `eleven_v4_turbo` and `eleven_v3_conversational` are realtime models offered over WebSockets only and are not served. The deprecated `music_v1`, `eleven_text_to_sound_v2` and Turbo models are not listed; they still pass through if a channel lists them, until ElevenLabs removes them.
+- `eleven_v4_turbo` and `eleven_v3_conversational` are served over the same HTTP text to speech endpoint; their WebSocket streaming is not. The deprecated `music_v1` and `eleven_text_to_sound_v2` are not listed; they still pass through if a channel lists them, until ElevenLabs removes them.
 - Text to dialogue, speech to text, voice changer and dubbing are not part of this plugin.

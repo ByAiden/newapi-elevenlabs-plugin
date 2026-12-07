@@ -8,7 +8,7 @@ locale: zh-CN
 
 通过 OpenAI 兼容的 `POST /v1/audio/speech` 接口提供 ElevenLabs 文本转语音、音乐生成和音效生成。与 OpenAI 语音接口一样，响应就是音频文件本身。插件按模型选择 ElevenLabs 接口：
 
-- 文本转语音：`eleven_v4`、`eleven_v3`、`eleven_multilingual_v2`、`eleven_flash_v2_5`、`eleven_flash_v2` 调用 `POST /v1/text-to-speech/{voice_id}`。
+- 文本转语音：`eleven_v4`、`eleven_v4_turbo`、`eleven_v3`、`eleven_v3_conversational`、`eleven_multilingual_v2`、`eleven_flash_v2_5`、`eleven_flash_v2`、`eleven_turbo_v2_5`、`eleven_turbo_v2` 调用 `POST /v1/text-to-speech/{voice_id}`。
 - 音乐：`music_v2_5`、`music_v2` 调用 `POST /v1/music`。
 - 音效：`eleven_text_to_sound_v3` 调用 `POST /v1/sound-generation`。
 
@@ -30,10 +30,14 @@ locale: zh-CN
 | 模型 | ElevenLabs 接口 | `input` | `metadata` 必填项 | 输出格式 |
 | --- | --- | --- | --- | --- |
 | `eleven_v4` | 文本转语音 | 文本，最多 100,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
+| `eleven_v4_turbo` | 文本转语音 | 文本，最多 100,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
 | `eleven_v3` | 文本转语音 | 文本，最多 5,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
+| `eleven_v3_conversational` | 文本转语音 | 文本，最多 5,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
 | `eleven_multilingual_v2` | 文本转语音 | 文本，最多 10,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
 | `eleven_flash_v2_5` | 文本转语音 | 文本，最多 40,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
 | `eleven_flash_v2` | 文本转语音 | 文本，最多 30,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
+| `eleven_turbo_v2_5` | 文本转语音 | 文本，最多 40,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
+| `eleven_turbo_v2` | 文本转语音 | 文本，最多 30,000 字符 | 无 | mp3、opus、wav、pcm、ulaw、alaw |
 | `music_v2_5` | 音乐 | 提示词，最多 4,100 字符 | `music_length_ms`（3000 到 600000） | mp3、opus、pcm、ulaw、alaw |
 | `music_v2` | 音乐 | 提示词，最多 4,100 字符 | `music_length_ms`（3000 到 600000） | mp3、opus、pcm、ulaw、alaw |
 | `eleven_text_to_sound_v3` | 音效 | 声音描述 | `duration_seconds`（0.5 到 30） | mp3、opus、wav、pcm、ulaw、alaw |
@@ -53,12 +57,12 @@ locale: zh-CN
 
 ## 计费
 
-这些请求由 new-api 根据请求本身计费：文本转语音按 `input` 的字符数（记为输入 token，即计费表达式中的 `p`），音乐和音效按 `metadata` 中的时长；插件要求必须提供时长，并原样发给 ElevenLabs。请使用表达式计费模式和下面的表达式，它们按 ElevenLabs API 标价收费（v4、v3 和 Multilingual v2 每 1,000 字符 0.08 美元，Flash 每 1,000 字符 0.04 美元，音乐每分钟 0.15 美元，音效每分钟 0.12 美元）。把系数乘以你的加价倍数即可。
+这些请求由 new-api 根据请求本身计费：文本转语音按 `input` 的字符数（记为输入 token，即计费表达式中的 `p`），音乐和音效按 `metadata` 中的时长；插件要求必须提供时长，并原样发给 ElevenLabs。请使用表达式计费模式和下面的表达式，它们按 ElevenLabs API 标价收费（v4、v3 和 Multilingual v2 每 1,000 字符 0.08 美元，v4 Turbo、v3 Conversational、Flash 和 Turbo 每 1,000 字符 0.04 美元，音乐每分钟 0.15 美元，音效每分钟 0.12 美元）。把系数乘以你的加价倍数即可。
 
 | 模型 | 表达式 |
 | --- | --- |
 | `eleven_v4`、`eleven_v3`、`eleven_multilingual_v2` | `tier("base", p * 80)` |
-| `eleven_flash_v2_5`、`eleven_flash_v2` | `tier("base", p * 40)` |
+| `eleven_v4_turbo`、`eleven_v3_conversational`、`eleven_flash_v2_5`、`eleven_flash_v2`、`eleven_turbo_v2_5`、`eleven_turbo_v2` | `tier("base", p * 40)` |
 | `music_v2_5`、`music_v2` | `tier("base", float(param("metadata.music_length_ms") ?? 0) * 2.5)` |
 | `eleven_text_to_sound_v3` | `tier("base", float(param("metadata.duration_seconds") ?? 0) * 2000)` |
 
@@ -66,7 +70,7 @@ locale: zh-CN
 
 模型广场会把文本转语音的表达式显示为每百万字符的价格。音乐和音效的表达式从请求中读取时长（`param`），价格表无法展示，页面会显示为「特殊计费表达式」并列出原文；计费本身完全准确。价格表只认输入和输出 token，而网关按音乐或音效请求的 `input` 文本而不是时长计算输入 token，所以不存在既按时长计费又能显示成价格表的写法。
 
-文本转语音也可以使用模型倍率：v4、v3 和 Multilingual v2 设为 40，Flash 设为 20，按字符收费结果相同，另外每次请求多计 1 个字符。
+文本转语音也可以使用模型倍率：v4、v3 和 Multilingual v2 设为 40，v4 Turbo、v3 Conversational、Flash 和 Turbo 设为 20，按字符收费结果相同，另外每次请求多计 1 个字符。
 
 被拒绝的请求和 ElevenLabs 返回的错误不计费。ElevenLabs 没有幂等键：客户端对超时请求重试时会再次计费。
 
@@ -91,5 +95,5 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
 
 - 每个请求返回一个完整读取的音频文件；不支持流式输出（`stream_format: "sse"`）。长歌曲生成较慢，客户端超时请设为一分钟以上。
 - 音乐仅支持提示词生成，不支持作曲方案（composition plan）、微调模型和局部重绘。
-- `eleven_v4_turbo` 和 `eleven_v3_conversational` 是只通过 WebSocket 提供的实时模型，本插件不提供。已弃用的 `music_v1`、`eleven_text_to_sound_v2` 和 Turbo 模型未列出；在 ElevenLabs 下线之前，渠道列出它们时仍可透传。
+- `eleven_v4_turbo` 和 `eleven_v3_conversational` 通过同一个 HTTP 文本转语音接口提供，不支持它们的 WebSocket 流式输出。已弃用的 `music_v1` 和 `eleven_text_to_sound_v2` 未列出；在 ElevenLabs 下线之前，渠道列出它们时仍可透传。
 - 对话生成（Text to Dialogue）、语音转文字、变声和配音不在本插件范围内。

@@ -2,7 +2,8 @@
 // type-61 channel and answers with the audio bytes ElevenLabs returns.
 //
 // One client endpoint, three ElevenLabs APIs, chosen by the upstream model:
-//   - Text to speech (eleven_v4, eleven_v3, eleven_multilingual_v2, Flash):
+//   - Text to speech (eleven_v4, eleven_v4_turbo, eleven_v3,
+//     eleven_v3_conversational, eleven_multilingual_v2, Flash, Turbo):
 //     POST /v1/text-to-speech/{voice_id}
 //   - Music (music_v2_5, music_v2): POST /v1/music
 //   - Sound effects (eleven_text_to_sound_v3): POST /v1/sound-generation
@@ -19,7 +20,7 @@ export const meta = {
   "apiVersion": 1,
   "key": "byaiden_elevenlabs",
   "name": { "en": "ElevenLabs", "zh": "ElevenLabs" },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": { "name": "ByAiden", "url": "https://github.com/ByAiden" },
   "description": {
     "en": "ElevenLabs text to speech, music and sound effects on the OpenAI-compatible speech endpoint",
@@ -30,10 +31,14 @@ export const meta = {
   "baseUrl": "https://api.elevenlabs.io",
   "models": [
     "eleven_v4",
+    "eleven_v4_turbo",
     "eleven_v3",
+    "eleven_v3_conversational",
     "eleven_multilingual_v2",
     "eleven_flash_v2_5",
     "eleven_flash_v2",
+    "eleven_turbo_v2_5",
+    "eleven_turbo_v2",
     "music_v2_5",
     "music_v2",
     "eleven_text_to_sound_v3"
@@ -83,10 +88,14 @@ const SPEECH_PATH = "/v1/audio/speech";
 // Character limit per request of each text to speech model.
 const TTS_CHAR_LIMITS = {
   eleven_v4: 100000,
+  eleven_v4_turbo: 100000,
   eleven_v3: 5000,
+  eleven_v3_conversational: 5000,
   eleven_multilingual_v2: 10000,
   eleven_flash_v2_5: 40000,
-  eleven_flash_v2: 30000
+  eleven_flash_v2: 30000,
+  eleven_turbo_v2_5: 40000,
+  eleven_turbo_v2: 30000
 };
 // Models without a speed control.
 const NO_SPEED_MODELS = { eleven_v4: true };

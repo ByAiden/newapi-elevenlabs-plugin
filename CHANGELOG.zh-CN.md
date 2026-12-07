@@ -1,14 +1,14 @@
 ---
 changelogVersion: 1
 plugin: byaiden_elevenlabs
-version: "1.0.2"
+version: "1.0.3"
 locale: "zh-CN"
 ---
 
 # Changelog
 
-## [1.0.2]
+## [1.0.3]
 
-### Changed
+### Added
 
-- `eleven_v4` 每次请求最多可接受 100,000 字符（原为 10,000），与 ElevenLabs 当前的上限一致；`metadata.previous_text` 和 `metadata.next_text` 使用同样的上限。`eleven_multilingual_v2` 仍为 10,000 字符。计费不变：网关仍按 `input` 的字符数计费。
+- 默认模型列表新增四个文本转语音模型：`eleven_v4_turbo`（每次请求最多 100,000 字符）、`eleven_v3_conversational`（最多 5,000）、`eleven_turbo_v2_5`（最多 40,000）和 `eleven_turbo_v2`（最多 30,000）。它们与其他语音模型一样调用 `POST /v1/text-to-speech/{voice_id}`，并且都支持 `speed`。ElevenLabs 标价为每 1,000 字符 0.04 美元，因此与 Flash 共用表达式 `tier("base", p * 40)`。
