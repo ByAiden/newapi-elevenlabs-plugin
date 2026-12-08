@@ -127,9 +127,9 @@ curl "https://your-gateway.example/v1/videos/$TASK_ID/content" \
 
 The task is finished when the submit call returns. The download needs the same account's token and serves the bytes with the type of the output format: mp3 `audio/mpeg`, wav `audio/wav`, opus `audio/ogg`, ulaw `audio/basic`; pcm (raw 16-bit little-endian mono at the rate in the format name) and alaw download as `application/octet-stream`. Behind the scenes the plugin calls ElevenLabs' with-timestamps endpoint and keeps the decoded audio in the gateway's task record.
 
-Size limit of the audio route: the gateway accepts at most 1 MiB for the whole ElevenLabs reply of a task it keeps (audio as base64 plus the timestamps), about 40 seconds of `mp3_44100_128`, less for wav and pcm. A longer result fails with HTTP 502 `Task request failed` and is not billed. For longer texts use the with-timestamps route, which takes replies up to the gateway's `MAX_FILE_DOWNLOAD_MB` (64 MB by default), and decode `audio_base64` in the client.
+Size cap of the audio route: the gateway stores at most 1 MiB of ElevenLabs reply per kept task, so this route takes a limited number of characters per request, depending on `output_format` and speed (332 Latin-script or 135 Chinese, Japanese or Korean characters with the default `mp3_44100_128`). Longer text is refused with HTTP 400 before anything reaches ElevenLabs; see [Size cap of the audio route](#size-cap-of-the-audio-route) for the table. For longer texts use the with-timestamps route, which takes replies up to the gateway's `MAX_FILE_DOWNLOAD_MB` (64 MB by default), and decode `audio_base64` in the client.
 
-Rejected with HTTP 400 before anything reaches ElevenLabs, and not billed: missing `text`, texts over the model's character limit (the same limits as on `/v1/audio/speech`, `previous_text` and `next_text` included), music and sound effect models, unknown fields, fields and query parameters that reach into the ElevenLabs account behind the channel (`previous_request_ids`, `next_request_ids`, `pronunciation_dictionary_locators`), `enable_logging` (zero retention mode is the channel setting, applied to these routes too), `optimize_streaming_latency`, unknown query parameters and unknown output formats. ElevenLabs errors are passed on and not billed.
+Rejected with HTTP 400 before anything reaches ElevenLabs, and not billed: missing `text`, texts over the model's character limit (the same limits as on `/v1/audio/speech`, `previous_text` and `next_text` included), texts over the audio route's size cap, music and sound effect models, unknown fields, fields and query parameters that reach into the ElevenLabs account behind the channel (`previous_request_ids`, `next_request_ids`, `pronunciation_dictionary_locators`), `enable_logging` (zero retention mode is the channel setting, applied to these routes too), `optimize_streaming_latency`, unknown query parameters and unknown output formats. ElevenLabs errors are passed on and not billed.
 
 ## Billing
 
@@ -184,7 +184,7 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
 
 ## Two gateways
 
-The task routes work through a second gateway: on the outer gateway add a New API channel (type 60) whose Base URL is the inner gateway and whose key is an inner gateway token, and pick this plugin under upstream task plugins. Install the plugin on both gateways and give both the task prices. The outer plugin sends both routes to the inner gateway's with-timestamps route under `/byaiden_elevenlabs/` and builds the downloadable file itself, so the 1 MiB limit of the audio route applies on the outer gateway; when the outer gateway refuses an oversized result, the inner gateway has still billed the delivered audio.
+The task routes work through a second gateway: on the outer gateway add a New API channel (type 60) whose Base URL is the inner gateway and whose key is an inner gateway token, and pick this plugin under upstream task plugins. Install the plugin on both gateways and give both the task prices. The outer plugin sends both routes to the inner gateway's with-timestamps route under `/byaiden_elevenlabs/` and builds the downloadable file itself, so the size cap of the audio route is checked on the outer gateway: text over the cap is refused with HTTP 400 before the request reaches the inner gateway, so neither gateway calls ElevenLabs or bills it. The inner gateway applies the same cap to requests sent to its own audio route.
 
 new-api's New API channel type does not serve `/v1/audio/speech`. For speech, music and sound effects on the outer gateway, add an ordinary OpenAI channel (type 1) pointing at the inner gateway with those models.
 
@@ -195,3 +195,27 @@ new-api's New API channel type does not serve `/v1/audio/speech`. For speech, mu
 - `eleven_v4_turbo` and `eleven_v3_conversational` are served over the same HTTP text to speech endpoint; their WebSocket streaming is not. The deprecated `music_v1` and `eleven_text_to_sound_v2` are not listed; they still pass through if a channel lists them, until ElevenLabs removes them.
 - Task routes: one request, one complete result; no streaming (`/stream` and `/stream/with-timestamps` are not served) and no ElevenLabs idempotency, so a retried request is billed again. The audio route keeps the audio file in the gateway's task record; the with-timestamps route keeps nothing.
 - Text to dialogue, speech to text, voice changer and dubbing are not part of this plugin.
+
+### Size cap of the audio route
+
+The gateway keeps at most 1 MiB of ElevenLabs reply per stored task (the audio as base64 plus the timestamps). A larger reply fails with HTTP 502 `Task request failed` and the client is refunded, but by then ElevenLabs has already charged the channel's account for the audio. So the audio route estimates the reply before calling ElevenLabs and refuses text whose estimate exceeds 72% of that limit with HTTP 400: nothing is sent to ElevenLabs and nothing is billed. The message names the cap for the request's format and speed.
+
+The estimate assumes slow speech: 10 characters per second for letters, spaces, punctuation and every script not listed next, 4 per second for Chinese, Japanese and Korean characters, 2 per second for digits (text normalization reads numbers out as words), plus one second; divided by `voice_settings.speed` when it is below 1 (faster speech does not raise the cap). The bitrate comes from `output_format`: mp3 and opus by their kbps (opus plus 15% for its variable bitrate), pcm and wav 16 bits per sample at the sample rate, ulaw and alaw 64 kbps. Base64 adds a third, and every character adds 64 bytes of timestamps (400 for a digit). Mixed text counts each character by its kind. Real speech is usually faster, so a reply at the cap mostly stays far below 1 MiB.
+
+Most characters accepted per request:
+
+| `output_format` | Latin, speed 1 | CJK, speed 1 | Latin, speed 0.7 | CJK, speed 0.7 |
+|---|---:|---:|---:|---:|
+| `mp3_22050_32` | 1251 | 535 | 905 | 379 |
+| `mp3_44100_64` | 656 | 271 | 467 | 191 |
+| `mp3_44100_128` (default) | 332 | 135 | 235 | 95 |
+| `mp3_44100_192` | 220 | 89 | 155 | 62 |
+| `opus_48000_64` | 573 | 236 | 407 | 166 |
+| `opus_48000_128` | 289 | 117 | 204 | 82 |
+| `ulaw_8000`, `alaw_8000` | 656 | 271 | 467 | 191 |
+| `pcm_16000`, `wav_16000` | 164 | 66 | 115 | 46 |
+| `pcm_24000`, `wav_24000` | 106 | 42 | 74 | 30 |
+| `pcm_44100`, `wav_44100` | 53 | 21 | 37 | 15 |
+| `pcm_48000`, `wav_48000` | 48 | 19 | 34 | 13 |
+
+For longer texts use the with-timestamps route (replies up to the gateway's `MAX_FILE_DOWNLOAD_MB`, 64 MB by default) and decode `audio_base64` in the client, or `/v1/audio/speech`; neither has this cap. The gateway's 502 with refund remains only as a last resort.

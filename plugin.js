@@ -587,7 +587,9 @@ export function convertStreamEvent(ctx, input) {
 // GET /v1/videos/{task_id}/content. The plugin calls with-timestamps upstream
 // and hands the decoded audio to the gateway as a data: URL result, so the
 // whole ElevenLabs reply must stay within the gateway's 1 MiB limit for
-// retained task replies (about 40 seconds of mp3_44100_128).
+// retained task replies. Over that limit the gateway refunds the client but
+// ElevenLabs has already charged, so this route refuses text whose reply
+// could get that large before calling ElevenLabs (see the size cap below).
 //
 // Both routes bill the characters of `text` (usage fact `characters`) and the
 // ElevenLabs list price of those characters (`list_usd`).
@@ -714,6 +716,7 @@ function decodeSpeech(ctx, action) {
   const voice = taskVoice(ctx.params && ctx.params.voice_id);
   const format = taskQueryFormat(ctx.query);
   taskSpeechBody(body, model);
+  if (action === ACTION_AUDIO) checkAudioRouteSize(body.text, format, requestSpeed(body));
   return {
     kind: "submit",
     model: model,
@@ -758,6 +761,116 @@ function alignmentCount(data) {
   return a && Array.isArray(a.characters) ? a.characters.length : null;
 }
 
+// --- Size cap of the audio route ------------------------------------------------
+//
+// The audio route keeps its result, and the gateway refuses a retained task
+// reply over 1 MiB with 502 (and refunds the client) only after ElevenLabs has
+// generated, and charged for, the audio. So the route estimates the
+// with-timestamps reply before anything is sent and refuses text whose
+// estimate exceeds 72% of that limit.
+//
+// Estimate = base64 of the audio (4/3 of bitrate x seconds) + alignment JSON.
+// Seconds per character are deliberately slow (real speech is faster):
+//   - letters, spaces, punctuation and other scripts: 0.1 s (10 per second)
+//   - Chinese, Japanese and Korean characters: 0.25 s (4 per second)
+//   - digits: 0.5 s (text normalization reads 1234 as words)
+// divided by the speed when it is below 1, plus 1 second of padding. Each
+// character adds 64 bytes of alignment JSON (alignment plus
+// normalized_alignment: character, start and end time, escaped Unicode
+// included); a digit adds 400, as its normalized alignment spells it out.
+
+const TASK_REPLY_LIMIT_BYTES = 1048576;
+const AUDIO_ROUTE_BUDGET_BYTES = Math.floor(TASK_REPLY_LIMIT_BYTES * 0.72);
+const AUDIO_ROUTE_FIXED_BYTES = 2048;
+const AUDIO_ROUTE_PADDING_SECONDS = 1;
+const SECONDS_PER_CHAR = { other: 0.1, cjk: 0.25, digit: 0.5 };
+const JSON_BYTES_PER_CHAR = { other: 64, cjk: 64, digit: 400 };
+// Highest bitrate any output format reaches (pcm_48000 / wav_48000).
+const MAX_AUDIO_KBPS = 768;
+// Opus is variable bitrate in an Ogg container: allow 15% above nominal.
+const OPUS_FACTOR = 1.15;
+const CJK_PATTERN = /[\u1100-\u11ff\u2e80-\u2fdf\u3000-\u30ff\u3100-\u31ff\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff00-\uffef]|[\ud840-\ud87f][\udc00-\udfff]/;
+const DIGIT_PATTERN = /^[0-9\uff10-\uff19]$/;
+
+// Audio bitrate of an output format in kbit/s; unknown formats get the highest.
+export function formatKbps(format) {
+  const parts = String(format || "").split("_");
+  const rate = Number(parts[1]);
+  if (parts[0] === "mp3" && parts.length === 3 && Number(parts[2]) > 0) return Number(parts[2]);
+  if (parts[0] === "opus" && parts.length === 3 && Number(parts[2]) > 0) return Number(parts[2]) * OPUS_FACTOR;
+  if ((parts[0] === "pcm" || parts[0] === "wav") && parts.length === 2 && rate > 0) return rate * 16 / 1000;
+  if ((parts[0] === "ulaw" || parts[0] === "alaw") && parts.length === 2 && rate > 0) return rate * 8 / 1000;
+  return MAX_AUDIO_KBPS;
+}
+
+function charClass(ch) {
+  if (DIGIT_PATTERN.test(ch)) return "digit";
+  if (CJK_PATTERN.test(ch)) return "cjk";
+  return "other";
+}
+
+function effectiveSpeed(speed) {
+  return typeof speed === "number" && isFinite(speed) && speed > 0 && speed < 1 ? speed : 1;
+}
+
+function base64PerSecond(format) {
+  return formatKbps(format) * 1000 / 8 * 4 / 3;
+}
+
+function charBytes(cls, format, speed) {
+  return SECONDS_PER_CHAR[cls] / effectiveSpeed(speed) * base64PerSecond(format) + JSON_BYTES_PER_CHAR[cls];
+}
+
+function fixedBytes(format) {
+  return AUDIO_ROUTE_PADDING_SECONDS * base64PerSecond(format) + AUDIO_ROUTE_FIXED_BYTES;
+}
+
+// Estimated size in bytes of the with-timestamps reply for this text.
+export function estimateAudioReplyBytes(value, format, speed) {
+  const counts = { other: 0, cjk: 0, digit: 0 };
+  Array.from(String(value || "")).forEach(function (ch) {
+    counts[charClass(ch)] += 1;
+  });
+  let total = fixedBytes(format);
+  Object.keys(counts).forEach(function (cls) {
+    total += counts[cls] * charBytes(cls, format, speed);
+  });
+  return Math.ceil(total);
+}
+
+// Most characters of one kind the audio route takes for a format and speed.
+export function audioRouteCharCap(format, speed) {
+  const room = AUDIO_ROUTE_BUDGET_BYTES - fixedBytes(format);
+  const cap = function (cls) {
+    return Math.max(0, Math.floor(room / charBytes(cls, format, speed)));
+  };
+  return {
+    output_format: format,
+    speed: effectiveSpeed(speed),
+    kbps: formatKbps(format),
+    budget_bytes: AUDIO_ROUTE_BUDGET_BYTES,
+    latin: cap("other"),
+    cjk: cap("cjk"),
+    digits: cap("digit")
+  };
+}
+
+// Throws when the audio route's reply could exceed the gateway's limit.
+export function checkAudioRouteSize(value, format, speed) {
+  const estimate = estimateAudioReplyBytes(value, format, speed);
+  if (estimate <= AUDIO_ROUTE_BUDGET_BYTES) return estimate;
+  const c = audioRouteCharCap(format, speed);
+  fail("text is too long for the downloadable audio route: at output_format " + format + " and speed " + c.speed +
+    " it takes about " + c.latin + " Latin-script or " + c.cjk + " Chinese, Japanese or Korean characters (fewer with digits)," +
+    " because the gateway keeps at most 1 MiB per stored task reply (estimated " + estimate + " bytes, limit used " + AUDIO_ROUTE_BUDGET_BYTES + ")." +
+    " Shorten the text or choose a smaller output_format, or use POST /v1/text-to-speech/{voice_id}/with-timestamps or POST /v1/audio/speech, which have no such limit." +
+    " This request was not sent to ElevenLabs and not charged.");
+}
+
+function requestSpeed(body) {
+  return isObject(body) && isObject(body.voice_settings) && typeof body.voice_settings.speed === "number" ? body.voice_settings.speed : 1;
+}
+
 export const native = {
   decodeTimestamps(ctx) {
     return decodeSpeech(ctx, ACTION_TIMESTAMPS);
@@ -800,6 +913,7 @@ export function buildSubmitRequest(ctx) {
   const body = taskSpeechBody(rb.body, model);
   const voice = taskVoice(rb.voice_id);
   const format = taskFormat(rb.output_format);
+  if (ctx.action === ACTION_AUDIO) checkAudioRouteSize(body.text, format, requestSpeed(body));
   const path = "/v1/text-to-speech/" + encodeURIComponent(voice) + "/with-timestamps";
   if (ctx.upstream && ctx.upstream.kind === "new_api") {
     // The same plugin on the upstream gateway: its with-timestamps route

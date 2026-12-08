@@ -185,7 +185,8 @@ test("buildSubmitRequest: zero retention adds enable_logging=false on the vendor
 test("buildSubmitRequest re-validates for the upstream model (mapping to eleven_v4 drops speed, v3 limit)", () => {
   const intent = native.decodeAudio(decodeCtx({ text: "Hi", model_id: "alias", voice_settings: { speed: 1.1 } }));
   assert.throws(() => buildSubmitRequest(driverCtx(intent, { upstreamModel: "eleven_v4" })), /eleven_v4 has no speed control/);
-  const long = native.decodeAudio(decodeCtx({ text: "a".repeat(6000), model_id: "alias" }));
+  // (with-timestamps: the audio route would refuse this length by its size cap first)
+  const long = native.decodeTimestamps(decodeCtx({ text: "a".repeat(6000), model_id: "alias" }));
   assert.throws(() => buildSubmitRequest(driverCtx(long, { upstreamModel: "eleven_v3" })), /text is limited to 5000 characters/);
 });
 

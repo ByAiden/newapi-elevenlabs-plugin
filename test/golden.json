@@ -1369,6 +1369,195 @@
       "expected": {
         "status": "UNKNOWN"
       }
+    },
+    {
+      "name": "task: size cap, audio route at the cap (mp3_44100_128)",
+      "hook": "native",
+      "member": "decodeAudio",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/byaiden_elevenlabs/v1/text-to-speech/VoiceAbc123",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "model_id": "eleven_flash_v2_5"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "eleven_flash_v2_5",
+        "action": "tts_audio",
+        "requestBody": {
+          "voice_id": "VoiceAbc123",
+          "output_format": "mp3_44100_128",
+          "body": {
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "model_id": "eleven_flash_v2_5"
+          }
+        }
+      }
+    },
+    {
+      "name": "task: size cap, audio route one character over",
+      "hook": "native",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/byaiden_elevenlabs/v1/text-to-speech/VoiceAbc123",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "model_id": "eleven_flash_v2_5"
+            }
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "text is too long for the downloadable audio route",
+      "member": "decodeAudio"
+    },
+    {
+      "name": "task: size cap, CJK at speed 0.7 over",
+      "hook": "native",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/byaiden_elevenlabs/v1/text-to-speech/VoiceAbc123",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+              "model_id": "eleven_flash_v2_5",
+              "voice_settings": {
+                "speed": 0.7
+              }
+            }
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "speed 0.7 it takes about",
+      "member": "decodeAudio"
+    },
+    {
+      "name": "task: size cap, wav_44100 names the alternatives",
+      "hook": "native",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/byaiden_elevenlabs/v1/text-to-speech/VoiceAbc123",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {
+            "output_format": [
+              "wav_44100"
+            ]
+          },
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "model_id": "eleven_flash_v2_5"
+            }
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "use POST /v1/text-to-speech/{voice_id}/with-timestamps or POST /v1/audio/speech",
+      "member": "decodeAudio"
+    },
+    {
+      "name": "task: size cap, with-timestamps not capped",
+      "hook": "native",
+      "member": "decodeTimestamps",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/byaiden_elevenlabs/v1/text-to-speech/VoiceAbc123",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {
+            "output_format": [
+              "wav_48000"
+            ]
+          },
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "model_id": "eleven_flash_v2_5"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "eleven_flash_v2_5",
+        "action": "tts_timestamps",
+        "requestBody": {
+          "voice_id": "VoiceAbc123",
+          "output_format": "wav_48000",
+          "body": {
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "model_id": "eleven_flash_v2_5"
+          }
+        }
+      }
+    },
+    {
+      "name": "task: size cap, buildSubmitRequest via New API upstream",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "voice_id": "VoiceAbc123",
+            "output_format": "pcm_24000",
+            "body": {
+              "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "model_id": "eleven_flash_v2_5"
+            }
+          },
+          "requestHeaders": {},
+          "action": "tts_audio",
+          "model": "eleven_flash_v2_5",
+          "upstreamModel": "eleven_flash_v2_5",
+          "baseUrl": "https://middle.example",
+          "apiKey": "sk_test",
+          "authHeader": "Bearer sk-mid",
+          "upstream": {
+            "kind": "new_api"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_pub_1"
+        }
+      ],
+      "expected": null,
+      "expectedError": "not sent to ElevenLabs and not charged"
     }
   ]
 }

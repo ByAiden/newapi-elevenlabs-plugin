@@ -125,9 +125,9 @@ curl "https://your-gateway.example/v1/videos/$TASK_ID/content" \
 
 提交请求返回时任务即已完成。下载需要同一账号的令牌，返回的 Content-Type 取决于输出格式：mp3 为 `audio/mpeg`，wav 为 `audio/wav`，opus 为 `audio/ogg`，ulaw 为 `audio/basic`；pcm（16 位小端单声道裸数据，采样率见格式名）和 alaw 以 `application/octet-stream` 下载。插件在后台调用 ElevenLabs 的 with-timestamps 接口，并把解码后的音频保存在网关的任务记录中。
 
-音频路由的大小限制：网关对需要保留的任务，整个 ElevenLabs 响应（base64 音频加时间戳）最多接受 1 MiB，约为 40 秒的 `mp3_44100_128`，wav 和 pcm 更短。超出时返回 HTTP 502 `Task request failed`，不计费。较长的文本请使用带时间戳路由（响应上限为网关的 `MAX_FILE_DOWNLOAD_MB`，默认 64 MB），在客户端解码 `audio_base64`。
+音频路由的长度上限：网关对每个需要保留的任务最多保存 1 MiB 的 ElevenLabs 响应，因此本路由每个请求可接受的字符数有限，取决于 `output_format` 和语速（默认 `mp3_44100_128` 为 332 个拉丁字母或 135 个中日韩字符）。超出的文本在发往 ElevenLabs 之前即以 HTTP 400 拒绝，上限表见[音频路由的长度上限](#音频路由的长度上限)。较长的文本请使用带时间戳路由（响应上限为网关的 `MAX_FILE_DOWNLOAD_MB`，默认 64 MB），在客户端解码 `audio_base64`。
 
-以下请求在发往 ElevenLabs 之前即以 HTTP 400 拒绝，不计费：缺少 `text`、文本超过模型字符上限（与 `/v1/audio/speech` 相同，包括 `previous_text` 和 `next_text`）、音乐和音效模型、未知字段、涉及渠道背后 ElevenLabs 账号资源的字段和查询参数（`previous_request_ids`、`next_request_ids`、`pronunciation_dictionary_locators`）、`enable_logging`（零保留模式是渠道设置，同样作用于这些路由）、`optimize_streaming_latency`、未知查询参数和未知输出格式。ElevenLabs 返回的错误会原样转给客户端，不计费。
+以下请求在发往 ElevenLabs 之前即以 HTTP 400 拒绝，不计费：缺少 `text`、文本超过模型字符上限（与 `/v1/audio/speech` 相同，包括 `previous_text` 和 `next_text`）、文本超过音频路由的长度上限、音乐和音效模型、未知字段、涉及渠道背后 ElevenLabs 账号资源的字段和查询参数（`previous_request_ids`、`next_request_ids`、`pronunciation_dictionary_locators`）、`enable_logging`（零保留模式是渠道设置，同样作用于这些路由）、`optimize_streaming_latency`、未知查询参数和未知输出格式。ElevenLabs 返回的错误会原样转给客户端，不计费。
 
 ## 计费
 
@@ -182,7 +182,7 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
 
 ## 双层网关
 
-任务路由可以经过第二个网关：在外层网关添加一个 New API 渠道（类型 60），Base URL 填内层网关地址，密钥填内层网关的令牌，并在上游任务插件中选择本插件。两个网关都要安装本插件并设置任务价格。外层插件把两条路由都转发到内层网关 `/byaiden_elevenlabs/` 前缀下的带时间戳路由，再自行生成可下载文件，因此音频路由的 1 MiB 限制作用在外层网关；外层拒绝超大结果时，内层网关已经按交付的音频计费。
+任务路由可以经过第二个网关：在外层网关添加一个 New API 渠道（类型 60），Base URL 填内层网关地址，密钥填内层网关的令牌，并在上游任务插件中选择本插件。两个网关都要安装本插件并设置任务价格。外层插件把两条路由都转发到内层网关 `/byaiden_elevenlabs/` 前缀下的带时间戳路由，再自行生成可下载文件，因此音频路由的长度上限在外层网关检查：超出上限的文本以 HTTP 400 拒绝，请求不会到达内层网关，两个网关都不会调用 ElevenLabs，也都不计费。内层网关对直接发到其音频路由的请求同样检查该上限。
 
 new-api 的 New API 渠道类型不支持 `/v1/audio/speech`。外层网关如需语音、音乐和音效，请另加一个指向内层网关的普通 OpenAI 渠道（类型 1），并列出这些模型。
 
@@ -193,3 +193,27 @@ new-api 的 New API 渠道类型不支持 `/v1/audio/speech`。外层网关如�
 - `eleven_v4_turbo` 和 `eleven_v3_conversational` 通过同一个 HTTP 文本转语音接口提供，不支持它们的 WebSocket 流式输出。已弃用的 `music_v1` 和 `eleven_text_to_sound_v2` 未列出；在 ElevenLabs 下线之前，渠道列出它们时仍可透传。
 - 任务路由：一次请求返回一个完整结果；不支持流式（不提供 `/stream` 和 `/stream/with-timestamps`），ElevenLabs 也没有幂等键，重试的请求会再次计费。音频路由把音频文件保存在网关的任务记录中；带时间戳路由不保留任何内容。
 - 对话生成（Text to Dialogue）、语音转文字、变声和配音不在本插件范围内。
+
+### 音频路由的长度上限
+
+网关对需要保留的任务，最多保存 1 MiB 的 ElevenLabs 响应（base64 音频加时间戳）。响应更大时返回 HTTP 502 `Task request failed`，客户端的费用会退回，但 ElevenLabs 此时已经按生成的音频向渠道账号扣费。因此音频路由在调用 ElevenLabs 之前先估算响应大小，估算超过该限制 72% 的文本直接以 HTTP 400 拒绝：不发往 ElevenLabs，也不计费。错误信息会给出该请求格式和语速下的字符上限。
+
+估算按偏慢的语速：字母、空格、标点及下文未列出的文字每秒 10 个字符，中文、日文、韩文字符每秒 4 个，数字每秒 2 个（文本规范化会把数字读成单词），另加 1 秒；`voice_settings.speed` 小于 1 时再除以语速（加快语速不会提高上限）。码率取自 `output_format`：mp3 和 opus 按其 kbps（opus 为可变码率，另加 15%），pcm 和 wav 按采样率 × 16 位，ulaw 和 alaw 为 64 kbps。base64 再增加三分之一，每个字符另计 64 字节时间戳（数字计 400 字节）。混合文本按每个字符的类别累加。实际语速通常更快，所以达到上限的请求，响应一般远小于 1 MiB。
+
+每个请求可接受的最多字符数：
+
+| `output_format` | 拉丁字母，语速 1 | 中日韩字符，语速 1 | 拉丁字母，语速 0.7 | 中日韩字符，语速 0.7 |
+|---|---:|---:|---:|---:|
+| `mp3_22050_32` | 1251 | 535 | 905 | 379 |
+| `mp3_44100_64` | 656 | 271 | 467 | 191 |
+| `mp3_44100_128` (默认) | 332 | 135 | 235 | 95 |
+| `mp3_44100_192` | 220 | 89 | 155 | 62 |
+| `opus_48000_64` | 573 | 236 | 407 | 166 |
+| `opus_48000_128` | 289 | 117 | 204 | 82 |
+| `ulaw_8000`, `alaw_8000` | 656 | 271 | 467 | 191 |
+| `pcm_16000`, `wav_16000` | 164 | 66 | 115 | 46 |
+| `pcm_24000`, `wav_24000` | 106 | 42 | 74 | 30 |
+| `pcm_44100`, `wav_44100` | 53 | 21 | 37 | 15 |
+| `pcm_48000`, `wav_48000` | 48 | 19 | 34 | 13 |
+
+更长的文本请使用带时间戳路由（响应上限为网关的 `MAX_FILE_DOWNLOAD_MB`，默认 64 MB）并在客户端解码 `audio_base64`，或使用 `/v1/audio/speech`；两者都没有这个上限。网关的 502 并退款仅作为最后的兜底。
