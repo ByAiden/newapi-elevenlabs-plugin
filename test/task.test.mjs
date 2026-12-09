@@ -56,13 +56,23 @@ function driverCtx(intent, opts) {
 
 // --- manifest -----------------------------------------------------------------
 
-test("task routes: with-timestamps on the vendor path, the audio route under the plugin prefix", () => {
+test("task routes: with-timestamps on the vendor path, the audio route under the plugin prefix, both again under /elevenlabs", () => {
   assert.deepEqual(meta.routes, [
     { method: "POST", path: "/v1/text-to-speech/:voice_id/with-timestamps", type: "submit", decode: "decodeTimestamps", render: "presentTimestamps", retainResult: false },
     { method: "POST", path: "/" + KEY + "/v1/text-to-speech/:voice_id", type: "submit", decode: "decodeAudio", render: "presentAudio" },
+    { method: "POST", path: "/elevenlabs/v1/text-to-speech/:voice_id/with-timestamps", type: "submit", decode: "decodeTimestamps", render: "presentTimestamps", retainResult: false },
+    { method: "POST", path: "/elevenlabs/v1/text-to-speech/:voice_id", type: "submit", decode: "decodeAudio", render: "presentAudio" },
   ]);
   // The bare ElevenLabs audio path stays free, so SDK calls there never get task JSON.
   assert.ok(!meta.routes.some((r) => r.path === "/v1/text-to-speech/:voice_id"));
+  // Each /elevenlabs alias is the same route as its original apart from the path.
+  const byPath = Object.fromEntries(meta.routes.map((r) => [r.path, r]));
+  for (const [alias, original] of [
+    ["/elevenlabs/v1/text-to-speech/:voice_id/with-timestamps", "/v1/text-to-speech/:voice_id/with-timestamps"],
+    ["/elevenlabs/v1/text-to-speech/:voice_id", "/" + KEY + "/v1/text-to-speech/:voice_id"],
+  ]) {
+    assert.deepEqual({ ...byPath[alias], path: original }, byPath[original], alias);
+  }
   for (const r of meta.routes) {
     assert.equal(typeof native[r.decode], "function", r.decode);
     assert.equal(typeof native[r.render], "function", r.render);
@@ -285,6 +295,9 @@ test("both READMEs document the task routes, prices on the plugin tab and Bearer
     for (const needle of [
       "/v1/text-to-speech/{voice_id}/with-timestamps",
       "/" + KEY + "/v1/text-to-speech/{voice_id}",
+      "/elevenlabs/v1/text-to-speech/{voice_id}",
+      "/elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps",
+      "https://your-gateway.example/elevenlabs/v1/text-to-speech/",
       "/v1/videos/{task_id}/content",
       'tier("base", u("characters") * 80 / 1000000)',
       'tier("base", u("characters") * 40 / 1000000)',

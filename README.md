@@ -14,7 +14,7 @@ Serves ElevenLabs text to speech, music and sound effects on the OpenAI-compatib
 - Music: `music_v2_5`, `music_v2` call `POST /v1/music`.
 - Sound effects: `eleven_text_to_sound_v3` calls `POST /v1/sound-generation`.
 
-Version 1.1.0 adds two task routes for text to speech on ElevenLabs' own request format (see "Text to speech on ElevenLabs paths"): `POST /v1/text-to-speech/{voice_id}/with-timestamps`, which answers exactly like ElevenLabs, and `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}`, whose audio downloads as a file through the gateway.
+Version 1.1.0 adds two task routes for text to speech on ElevenLabs' own request format (see "Text to speech on ElevenLabs paths"): `POST /v1/text-to-speech/{voice_id}/with-timestamps`, which answers exactly like ElevenLabs, and `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}`, whose audio downloads as a file through the gateway. Since version 1.1.1 both are also served under `/elevenlabs`: `https://your-gateway.example/elevenlabs/v1/text-to-speech/{voice_id}` (audio file) and `https://your-gateway.example/elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps`.
 
 Requires new-api v1.0.0-rc.50 or later for `/v1/audio/speech` (provider plugins); the task routes were tested on v1.0.0-rc.51 and later. The plugin key is `byaiden_elevenlabs`.
 
@@ -65,17 +65,21 @@ Two routes take the ElevenLabs text to speech body (`text`, `model_id`, `voice_s
 
 | Route | Reply |
 | --- | --- |
-| `POST /v1/text-to-speech/{voice_id}/with-timestamps` | ElevenLabs' own JSON: `audio_base64`, `alignment`, `normalized_alignment` |
-| `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` | A finished task: `task_id`, `status`, `content` (the download path), `content_type`, `output_format`, `bytes`, `characters`; the audio file comes from `GET /v1/videos/{task_id}/content` |
+| `POST /elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps`, also `POST /v1/text-to-speech/{voice_id}/with-timestamps` and `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps` | ElevenLabs' own JSON: `audio_base64`, `alignment`, `normalized_alignment` |
+| `POST /elevenlabs/v1/text-to-speech/{voice_id}`, also `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` | A finished task: `task_id`, `status`, `content` (the download path), `content_type`, `output_format`, `bytes`, `characters`; the audio file comes from `GET /v1/videos/{task_id}/content` |
 
-The plain ElevenLabs path `POST /v1/text-to-speech/{voice_id}` is deliberately not served: the gateway cannot send audio bytes from a task route, and an ElevenLabs SDK calling that path would get task JSON instead of audio. The download route therefore lives under the plugin prefix.
+The plain ElevenLabs path `POST /v1/text-to-speech/{voice_id}` is deliberately not served: the gateway cannot send audio bytes from a task route, and an ElevenLabs SDK calling that path would get task JSON instead of audio. The download route therefore lives under a prefix.
+
+The `/elevenlabs` and `/byaiden_elevenlabs` prefixes are equivalent: the same route, validation, size cap, billing and reply under either address. Use whichever you prefer. If another installed plugin has the key `elevenlabs`, the gateway does not serve this plugin's `/elevenlabs` addresses (the plugin list names them under skipped routes); the `/byaiden_elevenlabs` addresses keep working.
+
+ElevenLabs SDKs: with the base URL `https://your-gateway.example` (no path), only the with-timestamps call works, because the SDK's plain text to speech call goes to `/v1/text-to-speech/{voice_id}`, which is not served, and the download route answers with task JSON rather than audio. The SDK must send `Authorization: Bearer NEWAPI_KEY` as a custom header.
 
 Authentication: send the gateway token as `Authorization: Bearer YOUR_TOKEN`. The gateway does not accept the token in the `xi-api-key` header on these routes (401), so ElevenLabs SDKs need a custom Authorization header and the gateway as base URL.
 
 With timestamps:
 
 ```bash
-curl "https://your-gateway.example/v1/text-to-speech/$VOICE_ID/with-timestamps?output_format=mp3_44100_128" \
+curl "https://your-gateway.example/elevenlabs/v1/text-to-speech/$VOICE_ID/with-timestamps?output_format=mp3_44100_128" \
   -H "Authorization: Bearer $NEWAPI_KEY" \
   -H "Content-Type: application/json" \
   -d '{"text": "Hello from the gateway.", "model_id": "eleven_flash_v2_5"}'
@@ -102,7 +106,7 @@ The reply carries no ElevenLabs request or history IDs. Nothing is kept in the g
 Audio file:
 
 ```bash
-curl "https://your-gateway.example/byaiden_elevenlabs/v1/text-to-speech/$VOICE_ID?output_format=mp3_44100_128" \
+curl "https://your-gateway.example/elevenlabs/v1/text-to-speech/$VOICE_ID?output_format=mp3_44100_128" \
   -H "Authorization: Bearer $NEWAPI_KEY" \
   -H "Content-Type: application/json" \
   -d '{"text": "Hello from the gateway.", "model_id": "eleven_flash_v2_5"}'
@@ -184,7 +188,7 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
 
 ## Two gateways
 
-The task routes work through a second gateway: on the outer gateway add a New API channel (type 60) whose Base URL is the inner gateway and whose key is an inner gateway token, and pick this plugin under upstream task plugins. Install the plugin on both gateways and give both the task prices. The outer plugin sends both routes to the inner gateway's with-timestamps route under `/byaiden_elevenlabs/` and builds the downloadable file itself, so the size cap of the audio route is checked on the outer gateway: text over the cap is refused with HTTP 400 before the request reaches the inner gateway, so neither gateway calls ElevenLabs or bills it. The inner gateway applies the same cap to requests sent to its own audio route.
+The task routes work through a second gateway: on the outer gateway add a New API channel (type 60) whose Base URL is the inner gateway and whose key is an inner gateway token, and pick this plugin under upstream task plugins. Install the plugin on both gateways and give both the task prices. The outer plugin sends both routes to the inner gateway's with-timestamps route under `/byaiden_elevenlabs/` and builds the downloadable file itself, so the size cap of the audio route is checked on the outer gateway: text over the cap is refused with HTTP 400 before the request reaches the inner gateway, so neither gateway calls ElevenLabs or bills it. The inner gateway applies the same cap to requests sent to its own audio route. Clients of the outer gateway may use `/elevenlabs` or `/byaiden_elevenlabs` addresses; the outer plugin always calls the inner gateway under `/byaiden_elevenlabs/`.
 
 new-api's New API channel type does not serve `/v1/audio/speech`. For speech, music and sound effects on the outer gateway, add an ordinary OpenAI channel (type 1) pointing at the inner gateway with those models.
 

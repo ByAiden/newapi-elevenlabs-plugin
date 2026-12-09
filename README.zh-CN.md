@@ -12,7 +12,7 @@ locale: zh-CN
 - 音乐：`music_v2_5`、`music_v2` 调用 `POST /v1/music`。
 - 音效：`eleven_text_to_sound_v3` 调用 `POST /v1/sound-generation`。
 
-1.1.0 新增两条按 ElevenLabs 原生请求格式提供文本转语音的任务路由（见「ElevenLabs 原生路径的文本转语音」）：`POST /v1/text-to-speech/{voice_id}/with-timestamps` 的响应与 ElevenLabs 完全一致；`POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` 生成的音频可通过网关下载为文件。
+1.1.0 新增两条按 ElevenLabs 原生请求格式提供文本转语音的任务路由（见「ElevenLabs 原生路径的文本转语音」）：`POST /v1/text-to-speech/{voice_id}/with-timestamps` 的响应与 ElevenLabs 完全一致；`POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` 生成的音频可通过网关下载为文件。自 1.1.1 起两条路由也可通过 `/elevenlabs` 访问：`https://your-gateway.example/elevenlabs/v1/text-to-speech/{voice_id}`（音频文件）和 `https://your-gateway.example/elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps`。
 
 `/v1/audio/speech` 需要 new-api v1.0.0-rc.50 或更高版本（provider 插件）；任务路由已在 v1.0.0-rc.51 及更高版本上测试。插件标识为 `byaiden_elevenlabs`。
 
@@ -63,17 +63,21 @@ locale: zh-CN
 
 | 路由 | 响应 |
 | --- | --- |
-| `POST /v1/text-to-speech/{voice_id}/with-timestamps` | ElevenLabs 原样 JSON：`audio_base64`、`alignment`、`normalized_alignment` |
-| `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` | 已完成的任务：`task_id`、`status`、`content`（下载路径）、`content_type`、`output_format`、`bytes`、`characters`；音频文件从 `GET /v1/videos/{task_id}/content` 下载 |
+| `POST /elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps`，也可用 `POST /v1/text-to-speech/{voice_id}/with-timestamps` 或 `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps` | ElevenLabs 原样 JSON：`audio_base64`、`alignment`、`normalized_alignment` |
+| `POST /elevenlabs/v1/text-to-speech/{voice_id}`，也可用 `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` | 已完成的任务：`task_id`、`status`、`content`（下载路径）、`content_type`、`output_format`、`bytes`、`characters`；音频文件从 `GET /v1/videos/{task_id}/content` 下载 |
 
-插件有意不占用 ElevenLabs 原生路径 `POST /v1/text-to-speech/{voice_id}`：网关的任务路由无法直接返回音频字节，ElevenLabs SDK 调用该路径时会拿到任务 JSON 而不是音频。因此下载路由放在插件前缀下。
+插件有意不占用 ElevenLabs 原生路径 `POST /v1/text-to-speech/{voice_id}`：网关的任务路由无法直接返回音频字节，ElevenLabs SDK 调用该路径时会拿到任务 JSON 而不是音频。因此下载路由放在前缀下。
+
+`/elevenlabs` 与 `/byaiden_elevenlabs` 两种前缀完全等价：同一条路由，校验、长度上限、计费和响应都相同，任选其一即可。如果网关上另有插件的 key 为 `elevenlabs`，网关不会为本插件提供 `/elevenlabs` 地址（插件列表会在跳过的路由中列出），`/byaiden_elevenlabs` 地址仍然可用。
+
+ElevenLabs SDK：base URL 设为 `https://your-gateway.example`（不带路径）时只有带时间戳的调用可用，因为 SDK 的普通文本转语音调用会发到未提供的 `/v1/text-to-speech/{voice_id}`，而下载路由返回的是任务 JSON 而不是音频。SDK 需要以自定义请求头发送 `Authorization: Bearer NEWAPI_KEY`。
 
 鉴权：以 `Authorization: Bearer YOUR_TOKEN` 发送网关令牌。这些路由不接受放在 `xi-api-key` 请求头里的令牌（返回 401），因此 ElevenLabs SDK 需要把网关设为 base URL 并自定义 Authorization 请求头。
 
 带时间戳：
 
 ```bash
-curl "https://your-gateway.example/v1/text-to-speech/$VOICE_ID/with-timestamps?output_format=mp3_44100_128" \
+curl "https://your-gateway.example/elevenlabs/v1/text-to-speech/$VOICE_ID/with-timestamps?output_format=mp3_44100_128" \
   -H "Authorization: Bearer $NEWAPI_KEY" \
   -H "Content-Type: application/json" \
   -d '{"text": "Hello from the gateway.", "model_id": "eleven_flash_v2_5"}'
@@ -100,7 +104,7 @@ curl "https://your-gateway.example/v1/text-to-speech/$VOICE_ID/with-timestamps?o
 音频文件：
 
 ```bash
-curl "https://your-gateway.example/byaiden_elevenlabs/v1/text-to-speech/$VOICE_ID?output_format=mp3_44100_128" \
+curl "https://your-gateway.example/elevenlabs/v1/text-to-speech/$VOICE_ID?output_format=mp3_44100_128" \
   -H "Authorization: Bearer $NEWAPI_KEY" \
   -H "Content-Type: application/json" \
   -d '{"text": "Hello from the gateway.", "model_id": "eleven_flash_v2_5"}'
@@ -182,7 +186,7 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
 
 ## 双层网关
 
-任务路由可以经过第二个网关：在外层网关添加一个 New API 渠道（类型 60），Base URL 填内层网关地址，密钥填内层网关的令牌，并在上游任务插件中选择本插件。两个网关都要安装本插件并设置任务价格。外层插件把两条路由都转发到内层网关 `/byaiden_elevenlabs/` 前缀下的带时间戳路由，再自行生成可下载文件，因此音频路由的长度上限在外层网关检查：超出上限的文本以 HTTP 400 拒绝，请求不会到达内层网关，两个网关都不会调用 ElevenLabs，也都不计费。内层网关对直接发到其音频路由的请求同样检查该上限。
+任务路由可以经过第二个网关：在外层网关添加一个 New API 渠道（类型 60），Base URL 填内层网关地址，密钥填内层网关的令牌，并在上游任务插件中选择本插件。两个网关都要安装本插件并设置任务价格。外层插件把两条路由都转发到内层网关 `/byaiden_elevenlabs/` 前缀下的带时间戳路由，再自行生成可下载文件，因此音频路由的长度上限在外层网关检查：超出上限的文本以 HTTP 400 拒绝，请求不会到达内层网关，两个网关都不会调用 ElevenLabs，也都不计费。内层网关对直接发到其音频路由的请求同样检查该上限。外层网关的客户端可使用 `/elevenlabs` 或 `/byaiden_elevenlabs` 地址；外层插件始终通过 `/byaiden_elevenlabs/` 调用内层网关。
 
 new-api 的 New API 渠道类型不支持 `/v1/audio/speech`。外层网关如需语音、音乐和音效，请另加一个指向内层网关的普通 OpenAI 渠道（类型 1），并列出这些模型。
 

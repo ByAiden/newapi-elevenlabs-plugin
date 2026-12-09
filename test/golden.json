@@ -1558,6 +1558,176 @@
       ],
       "expected": null,
       "expectedError": "not sent to ElevenLabs and not charged"
+    },
+    {
+      "name": "task: /elevenlabs alias, decode with-timestamps",
+      "hook": "native",
+      "member": "decodeTimestamps",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/elevenlabs/v1/text-to-speech/VoiceAbc123/with-timestamps",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "Hi!",
+              "model_id": "eleven_flash_v2_5",
+              "voice_settings": {
+                "stability": 0.5
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "eleven_flash_v2_5",
+        "action": "tts_timestamps",
+        "requestBody": {
+          "voice_id": "VoiceAbc123",
+          "output_format": "mp3_44100_128",
+          "body": {
+            "text": "Hi!",
+            "model_id": "eleven_flash_v2_5",
+            "voice_settings": {
+              "stability": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "task: /elevenlabs alias, decode audio route, wav query",
+      "hook": "native",
+      "member": "decodeAudio",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/elevenlabs/v1/text-to-speech/VoiceAbc123",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {
+            "output_format": [
+              "wav_44100"
+            ]
+          },
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "Hi!",
+              "model_id": "eleven_v3"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "eleven_v3",
+        "action": "tts_audio",
+        "requestBody": {
+          "voice_id": "VoiceAbc123",
+          "output_format": "wav_44100",
+          "body": {
+            "text": "Hi!",
+            "model_id": "eleven_v3"
+          }
+        }
+      }
+    },
+    {
+      "name": "task: /elevenlabs alias, audio route at the cap",
+      "hook": "native",
+      "member": "decodeAudio",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/elevenlabs/v1/text-to-speech/VoiceAbc123",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "model_id": "eleven_flash_v2_5"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "eleven_flash_v2_5",
+        "action": "tts_audio",
+        "requestBody": {
+          "voice_id": "VoiceAbc123",
+          "output_format": "mp3_44100_128",
+          "body": {
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "model_id": "eleven_flash_v2_5"
+          }
+        }
+      }
+    },
+    {
+      "name": "task: /elevenlabs alias, audio route one character over",
+      "hook": "native",
+      "member": "decodeAudio",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/elevenlabs/v1/text-to-speech/VoiceAbc123",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "model_id": "eleven_flash_v2_5"
+            }
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "text is too long for the downloadable audio route"
+    },
+    {
+      "name": "task: /elevenlabs alias, decode rejects account resources",
+      "hook": "native",
+      "member": "decodeTimestamps",
+      "args": [
+        {
+          "method": "POST",
+          "path": "/elevenlabs/v1/text-to-speech/VoiceAbc123/with-timestamps",
+          "params": {
+            "voice_id": "VoiceAbc123"
+          },
+          "query": {},
+          "requestHeaders": {},
+          "body": {
+            "kind": "json",
+            "value": {
+              "text": "Hi",
+              "previous_request_ids": [
+                "x"
+              ]
+            }
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "previous_request_ids is not supported"
     }
   ]
 }

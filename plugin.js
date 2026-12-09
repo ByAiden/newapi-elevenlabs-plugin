@@ -22,7 +22,7 @@ export const meta = {
   "apiVersion": 1,
   "key": "byaiden_elevenlabs",
   "name": { "en": "ElevenLabs", "zh": "ElevenLabs" },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": { "name": "ByAiden", "url": "https://github.com/ByAiden" },
   "description": {
     "en": "ElevenLabs speech, music and sound effects, plus native TTS with timestamps",
@@ -119,6 +119,21 @@ export const meta = {
     {
       "method": "POST",
       "path": "/byaiden_elevenlabs/v1/text-to-speech/:voice_id",
+      "type": "submit",
+      "decode": "decodeAudio",
+      "render": "presentAudio"
+    },
+    {
+      "method": "POST",
+      "path": "/elevenlabs/v1/text-to-speech/:voice_id/with-timestamps",
+      "type": "submit",
+      "decode": "decodeTimestamps",
+      "render": "presentTimestamps",
+      "retainResult": false
+    },
+    {
+      "method": "POST",
+      "path": "/elevenlabs/v1/text-to-speech/:voice_id",
       "type": "submit",
       "decode": "decodeAudio",
       "render": "presentAudio"
@@ -593,6 +608,12 @@ export function convertStreamEvent(ctx, input) {
 //
 // Both routes bill the characters of `text` (usage fact `characters`) and the
 // ElevenLabs list price of those characters (`list_usd`).
+//
+// Both are also served under /elevenlabs (POST
+// /elevenlabs/v1/text-to-speech/:voice_id/with-timestamps and POST
+// /elevenlabs/v1/text-to-speech/:voice_id), with the same decoders and
+// presenters, so they behave exactly like the routes above. The plain
+// /v1/text-to-speech/:voice_id stays unserved.
 
 const PLUGIN_KEY = "byaiden_elevenlabs";
 const DEFAULT_TTS_MODEL = "eleven_multilingual_v2";
