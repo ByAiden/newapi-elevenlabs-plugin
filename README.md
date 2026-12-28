@@ -14,7 +14,7 @@ Serves ElevenLabs text to speech, music and sound effects on the OpenAI-compatib
 - Music: `music_v2_5`, `music_v2` call `POST /v1/music`.
 - Sound effects: `eleven_text_to_sound_v3` calls `POST /v1/sound-generation`.
 
-Version 1.1.0 adds two task routes for text to speech on ElevenLabs' own request format (see "Text to speech on ElevenLabs paths"): `POST /v1/text-to-speech/{voice_id}/with-timestamps`, which answers exactly like ElevenLabs, and `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}`, whose audio downloads as a file through the gateway. Since version 1.1.1 both are also served under `/elevenlabs`: `https://your-gateway.example/elevenlabs/v1/text-to-speech/{voice_id}` (audio file) and `https://your-gateway.example/elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps`.
+Version 1.2.0 adds Lipsync, Dubbing v2.5 and Voice Design v4 previews. Two existing task routes provide text to speech on ElevenLabs' own request format (see "Text to speech on ElevenLabs paths"): `POST /v1/text-to-speech/{voice_id}/with-timestamps`, which answers exactly like ElevenLabs, and `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}`, whose audio downloads as a file through the gateway. Since version 1.1.1 both are also served under `/elevenlabs`: `https://your-gateway.example/elevenlabs/v1/text-to-speech/{voice_id}` (audio file) and `https://your-gateway.example/elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps`.
 
 Requires new-api v1.0.0-rc.50 or later for `/v1/audio/speech` (provider plugins); the task routes were tested on v1.0.0-rc.51 and later. The plugin key is `byaiden_elevenlabs`.
 
@@ -135,6 +135,44 @@ Size cap of the audio route: the gateway stores at most 1 MiB of ElevenLabs repl
 
 Rejected with HTTP 400 before anything reaches ElevenLabs, and not billed: missing `text`, texts over the model's character limit (the same limits as on `/v1/audio/speech`, `previous_text` and `next_text` included), texts over the audio route's size cap, music and sound effect models, unknown fields, fields and query parameters that reach into the ElevenLabs account behind the channel (`previous_request_ids`, `next_request_ids`, `pronunciation_dictionary_locators`), `enable_logging` (zero retention mode is the channel setting, applied to these routes too), `optimize_streaming_latency`, unknown query parameters and unknown output formats. ElevenLabs errors are passed on and not billed.
 
+## Lipsync, dubbing and voice design
+
+Add the desired models to the channel after upgrading. Use a gateway Bearer token. The channel supplies `xi-api-key` and needs the workspace permissions below. Listing a model does not confirm access.
+
+| Task model | POST path | Key permissions |
+| --- | --- | --- |
+| `eleven_lipsync_v1` | `/elevenlabs/v1/lipsync` | `lipsync_write`, `lipsync_read` and workspace Lipsync access |
+| `dubbing_v2.5` | `/elevenlabs/v1/dubbing/project` | `dubbing_write`, `dubbing_read` |
+| `eleven_ttv_v4` | `/elevenlabs/v1/text-to-voice/design` | `voice_generation` |
+
+Each route selects its own `model_id`. Omit it or supply the exact ID. Use multipart form data for both asynchronous routes, including URL-only requests. Use public HTTP(S) URLs. Gateway upload and timeout limits still apply.
+
+- Lipsync takes `video_file` or `video_url` and optionally `audio_file` or `audio_url`. Without separate audio it uses the video's own track. Video limits are 3 GiB and 60 minutes through 1080p, or 15 minutes above 1080p through 4K. The result is `synced_video` (MP4).
+- Dubbing takes `file` or `source_url` and one `target_language` (BCP 47). Optional fields include `source_language`, repeated `keyterms` or one JSON array, `priority` (0–9), `disable_voice_cloning` and a transcript file (`transcript`, subject to access). Project readiness starts the language check. Download `lossless_audio` (FLAC) and `subtitles` (WebVTT when available). A missing subtitle track can make the subtitle download unavailable. Submit lipsync separately. Workspace webhooks and project editing are excluded.
+- Both accept `reference` up to 500 characters. Keep secrets out of references. Poll `GET /elevenlabs/v1/jobs/{task_id}` every 10–30 seconds until `SUCCESS` or `FAILURE`. On success use the same Bearer token to GET the relative paths in `outputs`. The gateway refreshes signed URLs at download time while the job remains available. Allow the output hosts in the gateway download policy.
+
+```bash
+curl "$BASE/elevenlabs/v1/lipsync" -H "Authorization: Bearer $TOKEN" -F video_file=@video.mp4 -F audio_file=@audio.wav
+curl "$BASE/elevenlabs/v1/dubbing/project" -H "Authorization: Bearer $TOKEN" -F file=@audio.wav -F target_language=fr
+curl "$BASE/elevenlabs/v1/jobs/$TASK_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+Voice design accepts JSON with `voice_description` (20–1,000 characters) and either `text` (100–1,000 characters) or `auto_generate_text: true`. Optional controls are `loudness`, `seed`, `guidance_scale`, `should_enhance`, `quality`, `reference_audio_base64` and `prompt_strength`. Use `?output_format=mp3_44100_128` (default) or another supported MP3 format. The synchronous reply contains `text` and `previews[].audio_base_64`. Decode each as MP3. No streaming, saved voices, generated voice IDs or workspace remix sessions. Only use media and voices you have rights to use. The TTS zero-retention option does not apply to these operations.
+
+### Media task prices
+
+Configure both gateways on the ElevenLabs task tab. [API list prices](https://elevenlabs.io/pricing/api) are in USD. The [Lipsync API](https://elevenlabs.io/docs/eleven-api/guides/cookbooks/lipsync) reports source duration without dimensions. Choose one rate per deployment. A mixed-resolution channel cannot automatically surcharge 4K. Use the standard rate only for controlled sources through 1080p or accept the cost difference.
+
+| Model | Rate per minute | Expression |
+| --- | --- | --- |
+| `eleven_lipsync_v1` through 1080p | $3.30 | `tier("base", u("seconds") * 0.055)` |
+| `eleven_lipsync_v1` 4K | $4.95 | `tier("base", u("seconds") * 0.0825)` |
+| `dubbing_v2.5` | $2.20 | `tier("base", u("minutes") * 2.2)` |
+
+Lipsync reserves 3,600 seconds and [dubbing](https://elevenlabs.io/docs/api-reference/dubbing/projects/create) reserves 180 minutes. These are plugin billing caps. Completion settles on reported source duration up to the cap, including fractions. A missing duration leaves the hold in place. Check available quota on both gateways. The 180-minute hold is $396 at list price.
+
+For `eleven_ttv_v4`, set your own rate per million [preview text characters](https://elevenlabs.io/docs/help-center/product/voices/voice-design/how-much-does-voice-design-cost). Use `tier("base", u("characters") * RATE / 1000000)` after replacing `RATE` with your numeric price. No verified v4 USD rate was available. Count the script once across all previews. Automatic text reserves 1,000 characters and settles on the returned script.
+
 ## Billing
 
 new-api bills these requests itself, from the request: text to speech by the number of characters in `input` (counted as prompt tokens, so `p` in a billing expression), music and sound effects by the length in `metadata`, which the plugin requires and sends to ElevenLabs unchanged. Use the expression billing mode with these expressions; they charge the ElevenLabs API list prices (USD 0.08 per 1,000 characters for v4, v3 and Multilingual v2, USD 0.04 per 1,000 characters for v4 Turbo, v3 Conversational, Flash and Turbo, USD 0.15 per minute of music, USD 0.12 per minute of sound effects). Multiply the factor by your margin.
@@ -188,7 +226,7 @@ client.audio.speech.create(model="eleven_v3", voice="JBFqnCBsd6RMkjVDRZzb", inpu
 
 ## Two gateways
 
-The task routes work through a second gateway: on the outer gateway add a New API channel (type 60) whose Base URL is the inner gateway and whose key is an inner gateway token, and pick this plugin under upstream task plugins. Install the plugin on both gateways and give both the task prices. The outer plugin sends both routes to the inner gateway's with-timestamps route under `/byaiden_elevenlabs/` and builds the downloadable file itself, so the size cap of the audio route is checked on the outer gateway: text over the cap is refused with HTTP 400 before the request reaches the inner gateway, so neither gateway calls ElevenLabs or bills it. The inner gateway applies the same cap to requests sent to its own audio route. Clients of the outer gateway may use `/elevenlabs` or `/byaiden_elevenlabs` addresses; the outer plugin always calls the inner gateway under `/byaiden_elevenlabs/`.
+The task routes work through a second gateway: on the outer gateway add a New API channel (type 60) whose Base URL is the inner gateway and whose key is an inner gateway token, and pick this plugin under upstream task plugins. Install the plugin on both gateways and give both the task prices. For text to speech, the outer plugin sends both routes to the inner gateway's with-timestamps route under `/byaiden_elevenlabs/` and builds the downloadable file itself, so the size cap of the audio route is checked on the outer gateway: text over the cap is refused with HTTP 400 before the request reaches the inner gateway, so neither gateway calls ElevenLabs or bills it. The inner gateway applies the same cap to requests sent to its own audio route. Clients of the outer gateway may use `/elevenlabs` or `/byaiden_elevenlabs` addresses; the outer plugin always calls the inner gateway under `/byaiden_elevenlabs/`.
 
 new-api's New API channel type does not serve `/v1/audio/speech`. For speech, music and sound effects on the outer gateway, add an ordinary OpenAI channel (type 1) pointing at the inner gateway with those models.
 

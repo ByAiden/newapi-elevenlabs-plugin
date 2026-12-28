@@ -1728,6 +1728,680 @@
       ],
       "expected": null,
       "expectedError": "previous_request_ids is not supported"
+    },
+    {
+      "name": "Lipsync form",
+      "hook": "native",
+      "member": "decodeLip",
+      "args": [
+        {
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "video_url": [
+                "https://example.org/input.mp4"
+              ]
+            },
+            "files": []
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "action": "lipsync",
+        "model": "eleven_lipsync_v1",
+        "requestBody": {
+          "video_url": "https://example.org/input.mp4"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "Missing source",
+      "hook": "native",
+      "member": "decodeLip",
+      "args": [
+        {
+          "body": {
+            "kind": "multipart",
+            "fields": {},
+            "files": []
+          }
+        }
+      ],
+      "expected": null,
+      "expectedError": "Choose one file"
+    },
+    {
+      "name": "Invalid mapping",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          },
+          "upstreamModel": "dubbing_v2.5"
+        }
+      ],
+      "expected": null,
+      "expectedError": "Incompatible model"
+    },
+    {
+      "name": "lipsync descriptor",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "url": "https://example.org/v1/lipsync",
+        "headers": {
+          "xi-api-key": "demo"
+        },
+        "bodyType": "multipart",
+        "parts": [
+          {
+            "name": "video_url",
+            "value": "https://example.org/input.mp4"
+          },
+          {
+            "name": "model_id",
+            "value": "eleven_lipsync_v1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lipsync hold",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        }
+      ],
+      "expected": {
+        "seconds": 3600
+      }
+    },
+    {
+      "name": "dub descriptor",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "dubbing_v2.5",
+          "action": "dub",
+          "taskId": "job",
+          "requestBody": {
+            "source_url": "https://example.org/input.mp4",
+            "target_language": "de"
+          }
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "url": "https://example.org/v1/dubbing/project",
+        "headers": {
+          "xi-api-key": "demo"
+        },
+        "bodyType": "multipart",
+        "parts": [
+          {
+            "name": "source_url",
+            "value": "https://example.org/input.mp4"
+          },
+          {
+            "name": "target_language",
+            "value": "de"
+          },
+          {
+            "name": "model_id",
+            "value": "dubbing_v2.5"
+          }
+        ]
+      }
+    },
+    {
+      "name": "dub hold",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "dubbing_v2.5",
+          "action": "dub",
+          "taskId": "job",
+          "requestBody": {
+            "source_url": "https://example.org/input.mp4",
+            "target_language": "de"
+          }
+        }
+      ],
+      "expected": {
+        "minutes": 180
+      }
+    },
+    {
+      "name": "design descriptor",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_ttv_v4",
+          "action": "design",
+          "taskId": "job",
+          "requestBody": {
+            "voice_description": "A calm and warm storyteller",
+            "auto_generate_text": true
+          },
+          "publicTaskId": "public"
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "url": "https://example.org/v1/text-to-voice/design?output_format=mp3_44100_128",
+        "headers": {
+          "xi-api-key": "demo",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "voice_description": "A calm and warm storyteller",
+          "auto_generate_text": true,
+          "model_id": "eleven_ttv_v4"
+        }
+      }
+    },
+    {
+      "name": "design hold",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_ttv_v4",
+          "action": "design",
+          "taskId": "job",
+          "requestBody": {
+            "voice_description": "A calm and warm storyteller",
+            "auto_generate_text": true
+          },
+          "publicTaskId": "public"
+        }
+      ],
+      "expected": {
+        "characters": 1000
+      }
+    },
+    {
+      "name": "Accepted job",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        },
+        {
+          "body": {
+            "lipsync_id": "job",
+            "status": "preparing"
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "job",
+        "taskData": {
+          "duration_s": null
+        }
+      }
+    },
+    {
+      "name": "Preview privacy",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_ttv_v4",
+          "action": "design",
+          "taskId": "job",
+          "requestBody": {
+            "voice_description": "A calm and warm storyteller",
+            "auto_generate_text": true
+          },
+          "publicTaskId": "public"
+        },
+        {
+          "body": {
+            "previews": [
+              {
+                "audio_base_64": "YQ==",
+                "generated_voice_id": "internal"
+              }
+            ],
+            "text": "Script"
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "public",
+        "taskData": {
+          "previews": [
+            {
+              "audio_base_64": "YQ==",
+              "media_type": "audio/mpeg"
+            }
+          ],
+          "text": "Script"
+        },
+        "immediate": {
+          "status": "SUCCESS",
+          "progress": "100%"
+        }
+      }
+    },
+    {
+      "name": "lipsync poll direct",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        }
+      ],
+      "expected": {
+        "method": "GET",
+        "url": "https://example.org/v1/lipsync/job",
+        "headers": {
+          "xi-api-key": "demo"
+        }
+      }
+    },
+    {
+      "name": "dub poll direct",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "dubbing_v2.5",
+          "action": "dub",
+          "taskId": "job",
+          "requestBody": {
+            "source_url": "https://example.org/input.mp4",
+            "target_language": "de"
+          }
+        }
+      ],
+      "expected": {
+        "method": "GET",
+        "url": "https://example.org/v1/dubbing/project/job",
+        "headers": {
+          "xi-api-key": "demo"
+        }
+      }
+    },
+    {
+      "name": "lipsync poll middle",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          },
+          "upstream": {
+            "kind": "new_api"
+          },
+          "authHeader": "demo",
+          "upstreamTaskId": "middle"
+        }
+      ],
+      "expected": {
+        "method": "GET",
+        "url": "https://example.org/byaiden_elevenlabs/elevenlabs/v1/jobs/middle",
+        "headers": {
+          "Authorization": "Bearer demo"
+        }
+      }
+    },
+    {
+      "name": "Lipsync queued",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        },
+        {
+          "lipsync_id": "job",
+          "duration_s": 12,
+          "status": "queued",
+          "outputs": {
+            "synced_video": "https://example.org/result"
+          }
+        }
+      ],
+      "expected": {
+        "status": "QUEUED"
+      }
+    },
+    {
+      "name": "Lipsync processing",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        },
+        {
+          "lipsync_id": "job",
+          "duration_s": 12,
+          "status": "processing",
+          "outputs": {
+            "synced_video": "https://example.org/result"
+          }
+        }
+      ],
+      "expected": {
+        "status": "IN_PROGRESS"
+      }
+    },
+    {
+      "name": "Lipsync failed",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        },
+        {
+          "lipsync_id": "job",
+          "duration_s": 12,
+          "status": "failed",
+          "outputs": {
+            "synced_video": "https://example.org/result"
+          }
+        }
+      ],
+      "expected": {
+        "status": "FAILURE",
+        "reason": "Media processing failed."
+      }
+    },
+    {
+      "name": "Lipsync rejected",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        },
+        {
+          "lipsync_id": "job",
+          "duration_s": 12,
+          "status": "rejected",
+          "outputs": {
+            "synced_video": "https://example.org/result"
+          }
+        }
+      ],
+      "expected": {
+        "status": "FAILURE",
+        "reason": "Media processing failed."
+      }
+    },
+    {
+      "name": "Lipsync other",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        },
+        {
+          "lipsync_id": "job",
+          "duration_s": 12,
+          "status": "other",
+          "outputs": {
+            "synced_video": "https://example.org/result"
+          }
+        }
+      ],
+      "expected": {
+        "status": "UNKNOWN"
+      }
+    },
+    {
+      "name": "Lipsync completed",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        },
+        {
+          "lipsync_id": "job",
+          "duration_s": 12,
+          "status": "completed",
+          "outputs": {
+            "synced_video": "https://example.org/result"
+          }
+        }
+      ],
+      "expected": {
+        "status": "SUCCESS",
+        "progress": "100%"
+      }
+    },
+    {
+      "name": "Gateway outputs",
+      "hook": "native",
+      "member": "presentMedia",
+      "args": [
+        {},
+        {
+          "task_id": "public",
+          "status": "SUCCESS",
+          "data": {
+            "lipsync_id": "job",
+            "duration_s": 12,
+            "status": "completed",
+            "outputs": {
+              "synced_video": "https://example.org/result"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "task_id": "public",
+        "status": "SUCCESS",
+        "duration_s": 12,
+        "outputs": {
+          "synced_video": "/v1/tasks/public/artifacts/synced_video/content"
+        }
+      }
+    },
+    {
+      "name": "Middle download",
+      "hook": "buildContentRequest",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          },
+          "upstream": {
+            "kind": "new_api"
+          },
+          "authHeader": "demo",
+          "upstreamTaskId": "middle",
+          "artifactKey": "synced_video"
+        }
+      ],
+      "expected": {
+        "url": "https://example.org/v1/tasks/middle/artifacts/synced_video/content",
+        "headers": {
+          "Authorization": "Bearer demo"
+        }
+      }
+    },
+    {
+      "name": "Lip settlement",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_lipsync_v1",
+          "action": "lipsync",
+          "taskId": "job",
+          "requestBody": {
+            "video_url": "https://example.org/input.mp4"
+          }
+        },
+        {},
+        {
+          "lipsync_id": "job",
+          "duration_s": 12,
+          "status": "completed",
+          "outputs": {
+            "synced_video": "https://example.org/result"
+          }
+        }
+      ],
+      "expected": {
+        "seconds": 12
+      }
+    },
+    {
+      "name": "Dub settlement",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "dubbing_v2.5",
+          "action": "dub",
+          "taskId": "job",
+          "requestBody": {
+            "source_url": "https://example.org/input.mp4",
+            "target_language": "de"
+          }
+        },
+        {},
+        {
+          "media": {
+            "duration_s": 30
+          }
+        }
+      ],
+      "expected": {
+        "minutes": 0.5
+      }
+    },
+    {
+      "name": "Voice settlement",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "baseUrl": "https://example.org",
+          "apiKey": "demo",
+          "model": "eleven_ttv_v4",
+          "action": "design",
+          "taskId": "job",
+          "requestBody": {
+            "voice_description": "A calm and warm storyteller",
+            "auto_generate_text": true
+          },
+          "publicTaskId": "public"
+        },
+        {},
+        {
+          "text": "Preview"
+        }
+      ],
+      "expected": {
+        "characters": 7
+      }
     }
   ]
 }

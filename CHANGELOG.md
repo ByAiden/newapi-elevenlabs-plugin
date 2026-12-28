@@ -1,7 +1,7 @@
 ---
 changelogVersion: 1
 plugin: byaiden_elevenlabs
-version: "1.1.1"
+version: "1.2.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
@@ -9,8 +9,9 @@ translations:
 
 # Changelog
 
-## [1.1.1]
+## [1.2.0]
 
 ### Added
 
-- `/elevenlabs` addresses for both text to speech task routes: `POST /elevenlabs/v1/text-to-speech/{voice_id}` (audio file, downloaded from `GET /v1/videos/{task_id}/content`) and `POST /elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps`. They are equivalent to `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}` and `POST /v1/text-to-speech/{voice_id}/with-timestamps`: the same validation, size cap, billing and replies. The plain `/v1/text-to-speech/{voice_id}` stays unserved, and `/v1/audio/speech` is unchanged.
+- Added asynchronous Lipsync and single-language Dubbing v2.5 with multipart uploads, source URLs, gateway downloads and duration settlement across two gateways.
+- Added Voice Design v4 MP3 previews with preview-text billing. Configure the three task prices on each gateway and review the required key permissions before enabling them.

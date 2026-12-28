@@ -1,14 +1,15 @@
 ---
 changelogVersion: 1
 plugin: byaiden_elevenlabs
-version: "1.1.1"
+version: "1.2.0"
 locale: "zh-CN"
 ---
 
 # Changelog
 
-## [1.1.1]
+## [1.2.0]
 
 ### Added
 
-- 两条文本转语音任务路由新增 `/elevenlabs` 地址：`POST /elevenlabs/v1/text-to-speech/{voice_id}`（音频文件，从 `GET /v1/videos/{task_id}/content` 下载）和 `POST /elevenlabs/v1/text-to-speech/{voice_id}/with-timestamps`。它们与 `POST /byaiden_elevenlabs/v1/text-to-speech/{voice_id}`、`POST /v1/text-to-speech/{voice_id}/with-timestamps` 完全等价：校验、长度上限、计费和响应都相同。原生 `/v1/text-to-speech/{voice_id}` 仍不提供，`/v1/audio/speech` 保持不变。
+- 新增异步口型同步与单目标语言配音 v2.5，支持 multipart 上传、公网地址、网关下载和双层时长结算。
+- 新增声音设计 v4 的 MP3 试听，按试听文本字符计费。启用前请核对密钥权限，并在每层网关配置三个任务模型的价格。

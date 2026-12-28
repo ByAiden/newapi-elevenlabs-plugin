@@ -69,7 +69,7 @@ test("every model has a kind and a recommended billing expression in both README
   const en = readme("README.md");
   const zh = readme("README.zh-CN.md");
   for (const model of meta.models) {
-    assert.ok(["tts", "music", "sfx"].includes(modelKind(model)), model);
+    assert.ok(["tts", "music", "sfx", "task"].includes(modelKind(model)), model);
     assert.ok(en.includes("`" + model + "`"), "README.md mentions " + model);
     assert.ok(zh.includes("`" + model + "`"), "README.zh-CN.md mentions " + model);
   }

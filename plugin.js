@@ -22,11 +22,11 @@ export const meta = {
   "apiVersion": 1,
   "key": "byaiden_elevenlabs",
   "name": { "en": "ElevenLabs", "zh": "ElevenLabs" },
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": { "name": "ByAiden", "url": "https://github.com/ByAiden" },
   "description": {
-    "en": "ElevenLabs speech, music and sound effects, plus native TTS with timestamps",
-    "zh": "ElevenLabs 文本转语音、音乐和音效，另含原生带时间戳语音接口"
+    "en": "ElevenLabs speech, music and sound effects, timestamped TTS, lipsync, dubbing and voice previews",
+    "zh": "ElevenLabs 文本转语音、音乐和音效，时间戳、口型同步、配音和声音设计试听"
   },
   "icon": "ElevenLabs",
   "website": "https://elevenlabs.io",
@@ -43,7 +43,10 @@ export const meta = {
     "eleven_turbo_v2",
     "music_v2_5",
     "music_v2",
-    "eleven_text_to_sound_v3"
+    "eleven_text_to_sound_v3",
+    "eleven_lipsync_v1",
+    "dubbing_v2.5",
+    "eleven_ttv_v4"
   ],
   "fetchMode": "per_task",
   "upstreams": ["vendor", "new_api"],
@@ -105,7 +108,10 @@ export const meta = {
       "examples": [
         { "label": "1,000 characters", "facts": { "characters": 1000, "list_usd": 0.04 } }
       ]
-    }
+    },
+    {"models": ["eleven_lipsync_v1"], "schema": {"seconds": {"type": "number", "unit": "second", "description": {"en": "Source media second unit price", "zh": "源媒体每秒单价"}}}, "examples": [{"label": "60 seconds", "facts": {"seconds": 60}}]},
+    {"models": ["dubbing_v2.5"], "schema": {"minutes": {"type": "number", "unit": "credit", "description": {"en": "Source media minute unit price", "zh": "源媒体每分钟单价"}}}, "examples": [{"label": "1 minute", "facts": {"minutes": 1}}]},
+    {"models": ["eleven_ttv_v4"], "schema": {"characters": {"type": "number", "unit": "token", "description": {"en": "Preview text character unit price", "zh": "试听文本字符单价"}}}, "examples": [{"label": "200 characters", "facts": {"characters": 200}}]}
   ],
   "routes": [
     {
@@ -137,7 +143,11 @@ export const meta = {
       "type": "submit",
       "decode": "decodeAudio",
       "render": "presentAudio"
-    }
+    },
+    {"method": "POST", "path": "/elevenlabs/v1/lipsync", "type": "submit", "decode": "decodeLip", "render": "presentMedia"},
+    {"method": "POST", "path": "/elevenlabs/v1/dubbing/project", "type": "submit", "decode": "decodeDub", "render": "presentMedia"},
+    {"method": "POST", "path": "/elevenlabs/v1/text-to-voice/design", "type": "submit", "decode": "decodeDesign", "render": "presentDesign", "retainResult": false},
+    {"method": "GET", "path": "/elevenlabs/v1/jobs/:id", "type": "query", "taskIdParam": "id", "render": "presentMedia"}
   ],
   "relay": [
     {
@@ -324,6 +334,7 @@ export function modelKind(model) {
   const m = String(model || "");
   if (m.indexOf("music_") === 0) return "music";
   if (m.indexOf("eleven_text_to_sound") === 0) return "sfx";
+  if ([LIP, DUB, DESIGN].includes(m)) return "task";
   return "tts";
 }
 
@@ -500,6 +511,7 @@ export function buildUpstream(body, model, config) {
   if (typeof model !== "string" || model === "") fail("model is required.");
   checkCommon(body);
   const kind = modelKind(model);
+  if (kind === "task") fail("Use the media task route for this model.");
   const metadata = readMetadata(body, kind, model);
   if (kind === "music") return buildMusic(body, model, metadata, config || {});
   if (kind === "sfx") return buildSoundEffect(body, model, metadata, config || {});
@@ -893,6 +905,24 @@ function requestSpeed(body) {
 }
 
 export const native = {
+  decodeLip(ctx) { return decodeMedia(ctx, "lipsync"); },
+  decodeDub(ctx) { return decodeMedia(ctx, "dub"); },
+  decodeDesign(ctx) { return decodeMedia(ctx, "design"); },
+  presentDesign(ctx, task) {
+    const d = task.data || {};
+    if (task.status !== "SUCCESS" || !Array.isArray(d.previews)) fail("Preview generation failed.");
+    return {previews:d.previews, text:d.text};
+  },
+  presentMedia(ctx, task) {
+    const outputs = {};
+    const data = task.data || {};
+    const action = data.media || data.project_id || (data.outputs && data.outputs.lossless_audio) ? "dub"
+      : data.lipsync_id || (data.outputs && data.outputs.synced_video) ? "lipsync" : "";
+    for (const a of listArtifacts({action, status:task.status})) {
+      outputs[a.key] = "/v1/tasks/" + task.task_id + "/artifacts/" + a.key + "/content";
+    }
+    return {task_id:task.task_id, status:task.status, duration_s:duration(task.data), outputs};
+  },
   decodeTimestamps(ctx) {
     return decodeSpeech(ctx, ACTION_TIMESTAMPS);
   },
@@ -928,7 +958,224 @@ export const native = {
   }
 };
 
+
+// Model selection is fixed by the native operation on both gateways.
+const LIP = "eleven_lipsync_v1";
+const DUB = "dubbing_v2.5";
+const DESIGN = "eleven_ttv_v4";
+const MEDIA_PATH = "/elevenlabs/v1";
+const OPERATIONS = {
+  lipsync: {model: LIP, path: "/lipsync"},
+  dub: {model: DUB, path: "/dubbing/project"},
+  design: {model: DESIGN, path: "/text-to-voice/design"}
+};
+
+function operation(ctx) {
+  const action = String(ctx.action || "").toLowerCase();
+  return Object.prototype.hasOwnProperty.call(OPERATIONS, action) ? OPERATIONS[action] : null;
+}
+
+function middle(ctx) {
+  return ctx.upstream && ctx.upstream.kind === "new_api";
+}
+
+function mediaHeaders(ctx) {
+  if (!middle(ctx)) return {"xi-api-key": ctx.apiKey};
+  const token = String(ctx.authHeader || ctx.apiKey || "").replace(/^Bearer\s+/i, "");
+  return {Authorization: "Bearer " + token};
+}
+
+function onlyFields(body, fields) {
+  if (!isObject(body)) fail("Expected an object.");
+  for (const key of Object.keys(body)) {
+    if (!fields.includes(key)) fail("Unsupported field: " + key);
+  }
+}
+
+function validateDesign(b) {
+  onlyFields(b, ["model_id", "output_format", "voice_description", "text", "auto_generate_text", "loudness", "seed",
+    "guidance_scale", "should_enhance", "quality", "reference_audio_base64", "prompt_strength", "stream_previews"]);
+  if ("output_format" in b && !taskFormat(b.output_format).startsWith("mp3_")) fail("Choose an MP3 preview format.");
+  if (charCount(text(b.voice_description, "voice_description", 1000).trim()) < 20) fail("Describe the voice in at least 20 characters.");
+  for (const k of ["auto_generate_text", "should_enhance", "stream_previews"]) if (k in b) bool(b[k], k);
+  if (b.stream_previews) fail("Only inline previews are supported.");
+  if (b.auto_generate_text) {
+    if ("text" in b) fail("Omit text when auto_generate_text is true.");
+  } else if (charCount(text(b.text, "text", 1000).trim()) < 100) fail("Provide at least 100 preview characters.");
+  if ("seed" in b) integer(b.seed, "seed", 0, 2147483647);
+  for (const k of ["quality", "loudness"]) if (k in b) finiteNumber(b[k], k, -1, 1);
+  if ("guidance_scale" in b) finiteNumber(b.guidance_scale, "guidance_scale", 0, 100);
+  if ("prompt_strength" in b) finiteNumber(b.prompt_strength, "prompt_strength", 0, 1);
+  if ("reference_audio_base64" in b) {
+    const audio = text(b.reference_audio_base64, "reference_audio_base64");
+    if (!audio || audio.length % 4 || !BASE64_PATTERN.test(audio)) fail("Invalid reference audio.");
+  }
+}
+
+function validateMedia(model, b, files) {
+  if (!isObject(b) || ("model_id" in b && b.model_id !== model)) fail("Incorrect model_id for this operation.");
+  if (model === DESIGN) return validateDesign(b);
+  const lip = model === LIP;
+  onlyFields(b, ["model_id", "reference"].concat(lip ? ["video_url", "audio_url"] :
+    ["source_url", "source_language", "target_language", "priority", "keyterms", "disable_voice_cloning", "lipsync"]));
+  const seen = [];
+  for (const f of files) {
+    if (!(lip ? ["video_file", "audio_file"] : ["file", "transcript"]).includes(f.field) || seen.includes(f.field)) fail("Unexpected or duplicate file.");
+    if (!(f.size > 0 && f.size <= 3221225472)) fail("Invalid media size.");
+    seen.push(f.field);
+  }
+  for (const pair of (lip ? [["video_file", "video_url"], ["audio_file", "audio_url"]] : [["file", "source_url"]])) {
+    const file = seen.includes(pair[0]), url = pair[1];
+    if ((file && url in b) || (!file && !(url in b) && url !== "audio_url")) fail("Choose one file or URL for " + url);
+    if (url in b && !/^https?:\/\/[^\s/@?#]+(?:[/?][^\s#]*)?$/i.test(text(b[url], url))) fail("Expected a public HTTP(S) URL.");
+  }
+  if ("reference" in b) text(b.reference, "reference", 500);
+  if (lip) return;
+  for (const k of ["source_language", "target_language"]) {
+    if (k === "source_language" && !(k in b)) continue;
+    if (!/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/i.test(text(b[k], k))) fail("Invalid language tag.");
+  }
+  if ("priority" in b) integer(b.priority, "priority", 0, 9);
+  if ("disable_voice_cloning" in b) bool(b.disable_voice_cloning, "disable_voice_cloning");
+  if ("lipsync" in b && b.lipsync !== false) fail("Submit lipsync separately.");
+  if ("keyterms" in b) {
+    if (!Array.isArray(b.keyterms) || b.keyterms.length > 1000) fail("Expected up to 1000 keyterms.");
+    for (const term of b.keyterms) {
+      if (!text(term, "keyterm", 50).trim() || term.trim().split(/\s+/).length > 5 || /[<>{}\[\]\\]/.test(term)) fail("Invalid keyterm.");
+    }
+  }
+}
+
+function decodeMedia(ctx, action) {
+  const model = OPERATIONS[action].model;
+  const input = ctx.body || {};
+  let b = input.value;
+  if (input.kind === "multipart" && model !== DESIGN) {
+    b = {};
+    for (const k of Object.keys(input.fields || {})) {
+      const values = input.fields[k];
+      if (k === "keyterms") {
+        b.keyterms = values.length === 1 && /^\s*\[/.test(values[0]) ? JSON.parse(values[0]) : values;
+        continue;
+      }
+      if (values.length !== 1 || k === "__proto__") fail("Invalid form field.");
+      const v = values[0];
+      if (k === "priority" && /^[0-9]$/.test(v)) b[k] = Number(v);
+      else if (["disable_voice_cloning", "lipsync"].includes(k) && /^(true|false)$/.test(v)) b[k] = v === "true";
+      else b[k] = v;
+    }
+  } else if (model !== DESIGN || input.kind !== "json") fail("Use multipart for media and JSON for voice design.");
+  if (Object.keys(ctx.query || {}).length) {
+    if (model !== DESIGN || !isObject(b) || "output_format" in b) fail("Unexpected query parameter.");
+    b = Object.assign({}, b, {output_format:taskQueryFormat(ctx.query)});
+  }
+  validateMedia(model, b, input.files || []);
+  return {kind:"submit", action, model, requestBody:b, originTaskIds:[]};
+}
+
+function mediaSubmit(ctx, op) {
+  if ((ctx.upstreamModel || ctx.model) !== op.model) fail("Incompatible model mapping.");
+  const files = ctx.files || [];
+  validateMedia(op.model, ctx.requestBody, files);
+  const body = Object.assign({}, ctx.requestBody, {model_id:op.model});
+  const url = ctx.baseUrl + (middle(ctx) ? "/" + PLUGIN_KEY + MEDIA_PATH : "/v1") + op.path;
+  const headers = mediaHeaders(ctx);
+  if (op.model === DESIGN) {
+    headers["Content-Type"] = "application/json";
+    const format = body.output_format || DEFAULT_OUTPUT_FORMAT;
+    delete body.output_format;
+    return {method:"POST", url:url + "?output_format=" + format, headers, body};
+  }
+  const parts = Object.keys(body).map(name => ({name, value:name === "keyterms" ? JSON.stringify(body[name]) : String(body[name])}));
+  for (const f of files) parts.push({name:f.field, fileRef:f.ref});
+  return {method:"POST", url, headers, bodyType:"multipart", parts};
+}
+
+function designResult(ctx, b) {
+  if (!b || !Array.isArray(b.previews) || !b.previews.length) fail("Missing previews.");
+  const previews = b.previews.map(p => {
+    const audio = p && p.audio_base_64;
+    if (typeof audio !== "string" || !audio || audio.length % 4 || !BASE64_PATTERN.test(audio)) fail("Invalid preview audio.");
+    const clean = {audio_base_64:audio, media_type:"audio/mpeg"};
+    if (typeof p.duration_secs === "number") clean.duration_secs = p.duration_secs;
+    if (typeof p.language === "string" && /^[a-z-]{2,20}$/i.test(p.language)) clean.language = p.language;
+    return clean;
+  });
+  const script = text(b.text || ctx.requestBody.text, "text", 1000);
+  if (!script) fail("Missing preview text.");
+  return {taskId:ctx.publicTaskId, taskData:{previews, text:script}, immediate:{status:"SUCCESS", progress:"100%"}};
+}
+
+function safeId(id) {
+  if (typeof id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(id)) fail("Invalid job identifier.");
+  return id;
+}
+
+function mediaQuery(ctx, op) {
+  const id = safeId(ctx.upstreamTaskId || ctx.taskId);
+  const path = middle(ctx) ? "/" + PLUGIN_KEY + MEDIA_PATH + "/jobs" : "/v1" + op.path;
+  return {method:"GET", url:ctx.baseUrl + path + "/" + id, headers:mediaHeaders(ctx)};
+}
+
+function readJob(request) {
+  const response = utils.fetch(request);
+  if (response.status !== 200 || !isObject(response.body)) fail("Unable to read media status.");
+  return response.body;
+}
+
+function languageResult(ctx, project) {
+  const request = mediaQuery(ctx, OPERATIONS.dub);
+  request.url += "/language/" + safeId(project.language_ids && project.language_ids[0]);
+  return readJob(request);
+}
+
+function mediaStatus(ctx, op, b) {
+  if (!isObject(b)) return {status:"UNKNOWN"};
+  if (!middle(ctx) && op.model === DUB && b.status === "ready") {
+    if (!b.language_ids || !b.language_ids.length) return {status:"IN_PROGRESS"};
+    b = languageResult(ctx, b);
+  }
+  switch (b.status) {
+    case "queued": case "SUBMITTED": case "NOT_START": case "QUEUED": return {status:"QUEUED"};
+    case "preparing": case "processing": case "IN_PROGRESS": return {status:"IN_PROGRESS"};
+    case "failed": case "rejected": case "FAILURE": return {status:"FAILURE", reason:"Media processing failed."};
+    case "completed": case "stale":
+      if (!b.outputs || !b.outputs[op.model === LIP ? "synced_video" : "lossless_audio"]) return {status:"UNKNOWN"};
+      return {status:"SUCCESS", progress:"100%"};
+    case "SUCCESS": if (middle(ctx)) return {status:"SUCCESS", progress:"100%"};
+  }
+  return {status:"UNKNOWN"};
+}
+
+function duration(data) {
+  const n = data && (data.media ? data.media.duration_s : data.duration_s);
+  return typeof n === "number" && isFinite(n) && n > 0 ? n : null;
+}
+
+export function listArtifacts(task) {
+  const op = operation(task);
+  if (task.status !== "SUCCESS" || !op) return [];
+  if (op.model === LIP) return [{key:"synced_video", type:"video", mimeType:"video/mp4"}];
+  if (op.model === DUB) return [{key:"lossless_audio", type:"audio", mimeType:"audio/flac"}, {key:"subtitles", type:"file", mimeType:"text/vtt"}];
+  return [];
+}
+
+export function buildContentRequest(ctx) {
+  const key = ctx.artifactKey;
+  if (!listArtifacts({action:ctx.action, status:"SUCCESS"}).some(a => a.key === key)) fail("artifact_not_found");
+  if (middle(ctx)) {
+    return {url:ctx.baseUrl + "/v1/tasks/" + safeId(ctx.upstreamTaskId) + "/artifacts/" + key + "/content", headers:mediaHeaders(ctx)};
+  }
+  const op = operation(ctx);
+  const job = op.model === DUB ? languageResult(ctx, ctx.data) : readJob(mediaQuery(ctx, op));
+  const url = job.outputs && job.outputs[key];
+  if (typeof url !== "string" || !/^https?:\/\//.test(url)) fail("artifact_not_found");
+  return {url, credentialless:true};
+}
+
 export function buildSubmitRequest(ctx) {
+  const op = operation(ctx);
+  if (op) return mediaSubmit(ctx, op);
   const rb = isObject(ctx.requestBody) ? ctx.requestBody : {};
   const model = ctx.upstreamModel || ctx.model;
   const body = taskSpeechBody(rb.body, model);
@@ -956,6 +1203,13 @@ export function buildSubmitRequest(ctx) {
 
 export function parseSubmitResponse(ctx, response) {
   const b = response ? response.body : null;
+  const op = operation(ctx);
+  if (op) {
+    if (op.model === DESIGN) return designResult(ctx, b);
+    if (!isObject(b) || ["failed", "rejected", "FAILURE"].includes(b.status)) fail("Media submission failed.");
+    const id = middle(ctx) ? b.task_id : op.model === LIP ? b.lipsync_id : b.project_id;
+    return {taskId:safeId(id), taskData:{duration_s:duration(b)}};
+  }
   if (!isObject(b) || typeof b.audio_base64 !== "string" || b.audio_base64 === "") {
     fail("ElevenLabs returned no audio.");
   }
@@ -986,17 +1240,25 @@ export function parseSubmitResponse(ctx, response) {
   };
 }
 
-// Tasks complete on submission and are never polled.
 export function buildQueryRequest(ctx) {
+  const op = operation(ctx);
+  if (op && op.model !== DESIGN) return mediaQuery(ctx, op);
   fail("ElevenLabs speech tasks complete on submission; there is nothing to query.");
 }
 
 export function parseTaskResult(ctx, body) {
+  const op = operation(ctx);
+  if (op && op.model !== DESIGN) return mediaStatus(ctx, op, (body && body.body) || body);
   return { status: "UNKNOWN" };
 }
 
 export function extractUsage(ctx) {
   if (ctx.usagePurpose === "billing_ratios") return null;
+  const op = operation(ctx);
+  if (op) {
+    if (op.model === DESIGN) return {characters:ctx.requestBody.auto_generate_text ? 1000 : charCount(ctx.requestBody.text)};
+    return op.model === LIP ? {seconds:3600} : {minutes:180};
+  }
   const rb = isObject(ctx.requestBody) ? ctx.requestBody : {};
   const t = isObject(rb.body) && typeof rb.body.text === "string" ? rb.body.text : "";
   return speechUsage(charCount(t), ctx.upstreamModel || ctx.model);
@@ -1006,6 +1268,13 @@ export function extractUsage(ctx) {
 // charges; the alignment's character count is the fallback.
 export function extractUsageOnComplete(task, result, data) {
   if (!present(data)) return null;
+  const op = operation(task || {});
+  if (op) {
+    if (op.model === DESIGN) return typeof data.text === "string" ? {characters:charCount(data.text)} : null;
+    const seconds = duration(data);
+    if (!seconds) return null;
+    return op.model === LIP ? {seconds:Math.min(seconds, 3600)} : {minutes:Math.min(seconds / 60, 180)};
+  }
   const state = isObject(task && task.state) ? task.state : {};
   let n = typeof state.characters === "number" ? state.characters : null;
   if (n === null && isObject(data) && typeof data.characters === "number") n = data.characters;
